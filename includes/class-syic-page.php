@@ -1,0 +1,506 @@
+<?php
+/**
+ * Plugin page.
+ *
+ * @package Sylar_Image_Converter
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Outputs the plugin page and its tabs.
+ */
+class SYIC_Page {
+
+	/**
+	 * Outputs the page.
+	 */
+	public static function render() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$tabs    = array(
+			'convert'  => __( 'Conversion', 'sylar-image-converter' ),
+			'backups'  => __( 'Restore and backups', 'sylar-image-converter' ),
+			'settings' => __( 'Settings', 'sylar-image-converter' ),
+			'log'      => __( 'Error log', 'sylar-image-converter' ),
+		);
+		$current = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		$current = isset( $tabs[ $current ] ) ? $current : 'convert';
+		$stats   = SYIC_Admin::stats();
+		?>
+		<div class="wrap syic-page">
+			<h1><?php esc_html_e( 'Image Converter', 'sylar-image-converter' ); ?></h1>
+
+			<nav class="nav-tab-wrapper">
+				<?php foreach ( $tabs as $tab => $label ) : ?>
+				<a href="<?php echo esc_url( SYIC_Admin::url( $tab ) ); ?>" class="nav-tab<?php echo $tab === $current ? ' nav-tab-active' : ''; ?>"<?php echo $tab === $current ? ' aria-current="page"' : ''; ?>>
+					<?php echo esc_html( $label ); ?>
+					<?php if ( 'log' === $tab ) : ?>
+					<span class="syic-count" data-stat="errors"><?php echo esc_html( $stats['errors'] ); ?></span>
+					<?php endif; ?>
+				</a>
+				<?php endforeach; ?>
+			</nav>
+
+			<?php call_user_func( array( __CLASS__, 'tab_' . $current ), $stats ); ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Conversion tab.
+	 *
+	 * @param string[] $stats Numbers.
+	 */
+	private static function tab_convert( $stats ) {
+		self::stats(
+			$stats,
+			array(
+				'waiting'   => __( 'Waiting for conversion', 'sylar-image-converter' ),
+				'converted' => __( 'Converted', 'sylar-image-converter' ),
+				'saved'     => __( 'Files are smaller by', 'sylar-image-converter' ),
+				'excluded'  => __( 'Excluded from conversion', 'sylar-image-converter' ),
+			)
+		);
+		if ( 0 === SYIC_Settings::backup_days() ) :
+			?>
+		<div class="notice notice-warning inline"><p>
+			<?php esc_html_e( 'Originals are deleted right after conversion and cannot be restored.', 'sylar-image-converter' ); ?>
+			<a href="<?php echo esc_url( SYIC_Admin::url( 'settings' ) ); ?>"><?php esc_html_e( 'Change', 'sylar-image-converter' ); ?></a>
+		</p></div>
+			<?php
+		endif;
+		self::load_card();
+		?>
+		<div data-runner>
+			<div class="syic-card">
+				<h2><?php esc_html_e( 'Check the benefit first (optional)', 'sylar-image-converter' ); ?></h2>
+				<p><?php esc_html_e( 'The plugin compares the image sizes before and after conversion, checks the links and shows how much disk space you would save. Images and links on the site do not change. Images with errors are not counted.', 'sylar-image-converter' ); ?></p>
+				<p class="syic-buttons">
+					<label><?php esc_html_e( 'How many images to check', 'sylar-image-converter' ); ?>
+						<input type="number" class="small-text" min="1" max="500" value="30" data-bulk="sample">
+					</label>
+					<label><input type="checkbox" data-bulk="all"> <?php esc_html_e( 'All images', 'sylar-image-converter' ); ?> (<span data-stat="waiting"><?php echo esc_html( $stats['waiting'] ); ?></span>)</label>
+					<button type="button" class="button" data-run="test"><?php esc_html_e( 'Check without changes', 'sylar-image-converter' ); ?></button>
+				</p>
+				<p class="description"><?php esc_html_e( 'A small number gives a quick forecast. Checking all images gives the exact result but takes about as long as the conversion itself. You can stop at any time and still get a forecast.', 'sylar-image-converter' ); ?></p>
+			</div>
+
+			<div class="syic-card">
+				<h2><?php esc_html_e( 'Convert existing images', 'sylar-image-converter' ); ?></h2>
+				<p><?php esc_html_e( 'If the new files with thumbnails are not smaller, the original is kept. Images with links that cannot be changed safely are skipped. Keep this tab open until the end.', 'sylar-image-converter' ); ?></p>
+				<p class="syic-buttons">
+					<?php self::year_select( array( 'image/jpeg', 'image/png' ), '' ); ?>
+					<button type="button" class="button button-primary" data-run="convert"><?php esc_html_e( 'Convert all', 'sylar-image-converter' ); ?></button>
+				</p>
+			</div>
+
+			<?php self::progress(); ?>
+		</div>
+
+		<?php if ( '0' !== $stats['excluded'] ) : ?>
+		<div class="syic-card">
+			<h2><?php esc_html_e( 'Excluded images', 'sylar-image-converter' ); ?></h2>
+			<p><?php esc_html_e( 'Bulk conversion does not touch these images. You excluded them manually or when restoring the originals.', 'sylar-image-converter' ); ?></p>
+			<p><button type="button" class="button" data-syic-page="allow_excluded"><?php esc_html_e( 'Allow conversion for all', 'sylar-image-converter' ); ?></button></p>
+		</div>
+			<?php
+		endif;
+	}
+
+	/**
+	 * Restore and backups tab.
+	 *
+	 * @param string[] $stats Numbers.
+	 */
+	private static function tab_backups( $stats ) {
+		self::stats(
+			$stats,
+			array(
+				'backups' => __( 'Can be restored', 'sylar-image-converter' ),
+				'until'   => __( 'The first backups expire on', 'sylar-image-converter' ),
+			)
+		);
+		self::load_card();
+		?>
+		<div data-runner>
+			<div class="syic-card">
+				<h2><?php esc_html_e( 'Restore originals', 'sylar-image-converter' ); ?></h2>
+				<p><?php esc_html_e( 'Restores the JPEG and PNG files and their links for every image that still has a backup. Keep this tab open until the end. To restore only some images, select them in the media library (list view) and choose “Restore originals” in the bulk actions.', 'sylar-image-converter' ); ?></p>
+				<p>
+					<label><input type="checkbox" data-bulk="exclude"> <?php esc_html_e( 'Exclude the restored images from later bulk conversions', 'sylar-image-converter' ); ?></label>
+				</p>
+				<p class="description"><?php esc_html_e( 'Leave this off if you want to convert them again, for example with another quality.', 'sylar-image-converter' ); ?></p>
+				<p class="syic-buttons">
+					<?php self::year_select( array(), "AND ID IN (SELECT post_id FROM {$GLOBALS['wpdb']->postmeta} WHERE meta_key = '" . SYIC_Store::STATE . "' AND meta_value IN ('backup','restoring'))" ); ?>
+					<button type="button" class="button button-primary" data-run="restore"><?php esc_html_e( 'Restore all originals', 'sylar-image-converter' ); ?></button>
+				</p>
+			</div>
+
+			<div class="syic-card">
+				<h2><?php esc_html_e( 'Delete backups', 'sylar-image-converter' ); ?></h2>
+				<p><?php esc_html_e( 'Expired backups are deleted once a day by WP-Cron. On sites with few visitors this may happen later. You can delete all of them now to free disk space, but the originals can no longer be restored.', 'sylar-image-converter' ); ?></p>
+				<p><button type="button" class="button button-link-delete" data-run="delete"><?php esc_html_e( 'Delete all backups now', 'sylar-image-converter' ); ?></button></p>
+			</div>
+
+			<?php self::progress(); ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Settings tab.
+	 */
+	private static function tab_settings() {
+		$settings = SYIC_Settings::all();
+		$option   = SYIC_Settings::OPTION;
+		$tests    = SYIC_Encoder::server_test();
+
+		self::server_card( $tests );
+		?>
+		<form method="post" action="options.php" class="syic-card">
+			<h2><?php esc_html_e( 'Settings', 'sylar-image-converter' ); ?></h2>
+			<?php settings_fields( 'syic' ); ?>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row"><?php esc_html_e( 'New uploads', 'sylar-image-converter' ); ?></th>
+					<td>
+						<?php self::checkbox( 'auto', __( 'Convert automatically (media library, posts and featured images)', 'sylar-image-converter' ) ); ?>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Source formats', 'sylar-image-converter' ); ?></th>
+					<td>
+						<?php
+						self::checkbox( 'jpeg', 'JPEG' );
+						self::checkbox( 'png', 'PNG' );
+						?>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="syic-format"><?php esc_html_e( 'Convert to', 'sylar-image-converter' ); ?></label></th>
+					<td>
+						<select id="syic-format" name="<?php echo esc_attr( $option ); ?>[format]">
+							<?php foreach ( array( 'webp' => 'WebP', 'avif' => 'AVIF' ) as $format => $label ) : ?>
+							<option value="<?php echo esc_attr( $format ); ?>" <?php selected( $settings['format'], $format ); ?> <?php disabled( ! SYIC_Encoder::supports( $format ) && $settings['format'] !== $format ); ?>>
+								<?php echo esc_html( SYIC_Encoder::supports( $format ) ? $label : $label . ' — ' . __( 'not supported by the server', 'sylar-image-converter' ) ); ?>
+							</option>
+							<?php endforeach; ?>
+						</select>
+						<p class="description"><?php esc_html_e( 'AVIF files are often smaller but take longer to create.', 'sylar-image-converter' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="syic-engine"><?php esc_html_e( 'Library', 'sylar-image-converter' ); ?></label></th>
+					<td>
+						<select id="syic-engine" name="<?php echo esc_attr( $option ); ?>[engine]">
+							<option value="auto" <?php selected( $settings['engine'], 'auto' ); ?>><?php esc_html_e( 'Automatic', 'sylar-image-converter' ); ?></option>
+							<?php
+							foreach ( array( 'gd' => 'GD', 'imagick' => 'Imagick' ) as $engine => $label ) :
+								$works = $tests[ $engine ]['webp'] || $tests[ $engine ]['avif'];
+								?>
+							<option value="<?php echo esc_attr( $engine ); ?>" <?php selected( $settings['engine'], $engine ); ?> <?php disabled( ! $works && $settings['engine'] !== $engine ); ?>>
+								<?php echo esc_html( $works ? $label : $label . ' — ' . __( 'not supported by the server', 'sylar-image-converter' ) ); ?>
+							</option>
+							<?php endforeach; ?>
+						</select>
+					</td>
+				</tr>
+				<?php
+				/* translators: %s: format name. */
+				$quality = __( '%s quality (1–100)', 'sylar-image-converter' );
+				self::number( 'quality_webp', sprintf( $quality, 'WebP' ), 1, 100 );
+				self::number( 'quality_avif', sprintf( $quality, 'AVIF' ), 1, 100 );
+				self::number( 'max_edge', __( 'Longest side, px (0 = no limit)', 'sylar-image-converter' ), 0, 10000 );
+				?>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Originals after conversion', 'sylar-image-converter' ); ?></th>
+					<td>
+						<fieldset>
+							<p>
+								<label><input type="radio" name="<?php echo esc_attr( $option ); ?>[delete_originals]" value="0" <?php checked( $settings['delete_originals'], 0 ); ?>> <?php esc_html_e( 'Keep a backup, so that the originals can be restored', 'sylar-image-converter' ); ?></label>
+							</p>
+							<p class="syic-indent">
+								<label><?php esc_html_e( 'Days to keep (1–14)', 'sylar-image-converter' ); ?> <input type="number" class="small-text" name="<?php echo esc_attr( $option ); ?>[backup_days]" value="<?php echo (int) $settings['backup_days']; ?>" min="1" max="14"></label>
+							</p>
+							<p>
+								<label><input type="radio" name="<?php echo esc_attr( $option ); ?>[delete_originals]" value="1" <?php checked( $settings['delete_originals'], 1 ); ?>> <?php esc_html_e( 'Delete immediately', 'sylar-image-converter' ); ?></label>
+							</p>
+							<p class="syic-indent syic-error"><?php esc_html_e( 'Frees disk space right away, but the originals cannot be restored. This also applies to new uploads.', 'sylar-image-converter' ); ?></p>
+						</fieldset>
+						<p class="description"><?php esc_html_e( 'Originals are removed only after the new files and all links have been checked. The choice applies to future conversions and does not change existing backups.', 'sylar-image-converter' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Old links', 'sylar-image-converter' ); ?></th>
+					<td>
+						<?php self::checkbox( 'redirects', __( 'Redirect old image URLs to the new files', 'sylar-image-converter' ) ); ?>
+						<p class="description"><?php esc_html_e( 'Helps with links on other sites. Works if the web server passes missing files to WordPress.', 'sylar-image-converter' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="syic-domains"><?php esc_html_e( 'Other domains of this site', 'sylar-image-converter' ); ?></label></th>
+					<td>
+						<textarea id="syic-domains" class="regular-text" rows="3" name="<?php echo esc_attr( $option ); ?>[extra_domains]"><?php echo esc_textarea( $settings['extra_domains'] ); ?></textarea>
+						<p class="description"><?php esc_html_e( 'One per line, for example an old domain or a CDN that serves this uploads folder. Do not add the domain of another copy of the site: it has its own files.', 'sylar-image-converter' ); ?></p>
+					</td>
+				</tr>
+			</table>
+			<?php submit_button(); ?>
+		</form>
+		<?php
+	}
+
+	/**
+	 * Error log tab.
+	 */
+	private static function tab_log() {
+		$log   = array_reverse( SYIC_Store::log_entries() );
+		$tasks = array(
+			'convert' => __( 'Conversion', 'sylar-image-converter' ),
+			'restore' => __( 'Restoring', 'sylar-image-converter' ),
+			'test'    => __( 'Check', 'sylar-image-converter' ),
+			'upload'  => __( 'New upload', 'sylar-image-converter' ),
+			'delete'  => __( 'Deleting a backup', 'sylar-image-converter' ),
+		);
+		_prime_post_caches( array_unique( wp_list_pluck( $log, 'id' ) ), false, false );
+		?>
+		<div class="syic-card">
+			<h2><?php esc_html_e( 'Error log', 'sylar-image-converter' ); ?></h2>
+			<p>
+				<?php
+				/* translators: 1: number of days, 2: number of errors. */
+				echo esc_html( sprintf( __( 'Each error is deleted automatically after %1$d days. The latest %2$d errors are kept. If an error repeats, only its latest entry is shown.', 'sylar-image-converter' ), SYIC_Store::LOG_DAYS, SYIC_Store::LOG_LIMIT ) );
+				?>
+			</p>
+			<p><button type="button" class="button" data-syic-page="clear_log" <?php disabled( ! $log ); ?>><?php esc_html_e( 'Clear log', 'sylar-image-converter' ); ?></button></p>
+			<?php if ( ! $log ) : ?>
+			<p class="syic-yes"><strong>✔ <?php esc_html_e( 'There are no errors.', 'sylar-image-converter' ); ?></strong></p>
+			<?php else : ?>
+			<div class="syic-log syic-log-full">
+				<table class="widefat striped">
+					<thead>
+						<tr>
+							<th><?php esc_html_e( 'Time', 'sylar-image-converter' ); ?></th>
+							<th><?php esc_html_e( 'Image', 'sylar-image-converter' ); ?></th>
+							<th><?php esc_html_e( 'Action', 'sylar-image-converter' ); ?></th>
+							<th><?php esc_html_e( 'Error', 'sylar-image-converter' ); ?></th>
+						</tr>
+					</thead>
+					<tbody>
+					<?php
+					foreach ( $log as $row ) :
+						$link = (string) get_edit_post_link( $row['id'] );
+						$task = isset( $row['task'], $tasks[ $row['task'] ] ) ? $tasks[ $row['task'] ] : '—';
+						?>
+						<tr>
+							<td class="syic-nowrap"><?php echo esc_html( wp_date( 'd.m.Y H:i', $row['time'] ) ); ?></td>
+							<td>
+								<?php if ( $link ) : ?>
+								<a href="<?php echo esc_url( $link ); ?>"><?php echo esc_html( html_entity_decode( get_the_title( $row['id'] ), ENT_QUOTES, 'UTF-8' ) ); ?></a>
+								<?php endif; ?>
+								#<?php echo (int) $row['id']; ?>
+							</td>
+							<td><?php echo esc_html( $task ); ?></td>
+							<td class="syic-error"><?php echo esc_html( $row['message'] ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			</div>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Outputs numbers that the script refreshes after a bulk task.
+	 *
+	 * @param string[] $stats  Values.
+	 * @param string[] $labels Key => label.
+	 */
+	private static function stats( $stats, $labels ) {
+		echo '<div class="syic-stats">';
+		foreach ( $labels as $key => $label ) {
+			printf( '<div><strong data-stat="%1$s">%2$s</strong><span>%3$s</span></div>', esc_attr( $key ), esc_html( $stats[ $key ] ), esc_html( $label ) );
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Server load fields. They are saved as soon as they change and also apply to a running task.
+	 */
+	private static function load_card() {
+		$load   = SYIC_Settings::load();
+		$fields = array(
+			'batch_size'  => __( 'Take a break after this many images', 'sylar-image-converter' ),
+			'batch_pause' => __( 'Break length, seconds', 'sylar-image-converter' ),
+			'image_delay' => __( 'Delay after each image, seconds', 'sylar-image-converter' ),
+		);
+		?>
+		<div class="syic-card">
+			<h2><?php esc_html_e( 'Server breaks', 'sylar-image-converter' ); ?></h2>
+			<p class="syic-load">
+				<?php foreach ( $fields as $key => $label ) : ?>
+				<label><?php echo esc_html( $label ); ?>
+					<input type="number" min="0" max="<?php echo (int) SYIC_Settings::LOAD[ $key ]; ?>" value="<?php echo (int) $load[ $key ]; ?>" data-load="<?php echo esc_attr( $key ); ?>">
+				</label>
+				<?php endforeach; ?>
+			</p>
+			<p class="syic-message" data-load-message role="status"></p>
+			<p class="description"><?php esc_html_e( 'Changes are saved immediately and also apply to a running task. Weak hosting: for example, 10 images, 120 s and 3 s. Regular hosting: 30, 60 and 1. Powerful server: 0, 0 and 0 (no breaks). After a slow response or a failed request, the plugin waits longer automatically.', 'sylar-image-converter' ); ?></p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Year filter.
+	 *
+	 * @param string[] $mimes MIME types, or an empty array for all.
+	 * @param string   $where Additional trusted SQL condition.
+	 */
+	private static function year_select( $mimes, $where ) {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB
+		if ( $mimes ) {
+			$where .= $wpdb->prepare( ' AND post_mime_type IN (' . implode( ',', array_fill( 0, count( $mimes ), '%s' ) ) . ')', $mimes );
+		}
+		$years = $wpdb->get_col( "SELECT DISTINCT YEAR(post_date) FROM {$wpdb->posts} WHERE post_type = 'attachment' {$where} ORDER BY 1 DESC" );
+		// phpcs:enable
+		?>
+		<label><?php esc_html_e( 'Upload year', 'sylar-image-converter' ); ?>
+			<select data-bulk="year">
+				<option value="0"><?php esc_html_e( 'All', 'sylar-image-converter' ); ?></option>
+				<?php foreach ( $years as $year ) : ?>
+				<option value="<?php echo (int) $year; ?>"><?php echo (int) $year; ?></option>
+				<?php endforeach; ?>
+			</select>
+		</label>
+		<?php
+	}
+
+	/**
+	 * Progress of a bulk task.
+	 */
+	private static function progress() {
+		?>
+		<div class="syic-card" data-bulk="progress" hidden>
+			<p><span class="spinner" data-bulk="spinner"></span><strong data-bulk="status" role="status"></strong></p>
+			<progress value="0" max="1" data-bulk="bar"></progress>
+			<p data-bulk="summary"></p>
+			<p class="syic-estimate" data-bulk="estimate" hidden></p>
+			<p class="syic-buttons">
+				<button type="button" class="button" data-bulk="pause" hidden><?php esc_html_e( 'Pause', 'sylar-image-converter' ); ?></button>
+				<button type="button" class="button" data-bulk="stop" hidden><?php esc_html_e( 'Stop', 'sylar-image-converter' ); ?></button>
+				<button type="button" class="button" data-bulk="retry" hidden></button>
+			</p>
+			<div class="syic-log"><table class="widefat striped"><tbody data-bulk="rows"></tbody></table></div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Results of the server test and advice on what to choose.
+	 *
+	 * @param array $tests Results.
+	 */
+	private static function server_card( $tests ) {
+		$webp = $tests['gd']['webp'] || $tests['imagick']['webp'];
+		$avif = $tests['gd']['avif'] || $tests['imagick']['avif'];
+		if ( $webp && $avif ) {
+			$advice = __( 'This server can create WebP and AVIF. WebP is the best choice for most sites: it is fast and works in all modern browsers. AVIF files are often smaller but take longer to create.', 'sylar-image-converter' );
+		} elseif ( $webp ) {
+			$advice = __( 'Choose WebP: this server cannot create AVIF.', 'sylar-image-converter' );
+		} elseif ( $avif ) {
+			$advice = __( 'Choose AVIF: this server cannot create WebP.', 'sylar-image-converter' );
+		} else {
+			$advice = __( 'This server cannot create WebP or AVIF. Ask your hosting provider to enable GD or Imagick with WebP support.', 'sylar-image-converter' );
+		}
+		$memory = wp_convert_hr_to_bytes( (string) ini_get( 'memory_limit' ) );
+		?>
+		<div class="syic-card">
+			<h2><?php esc_html_e( 'What your server supports', 'sylar-image-converter' ); ?></h2>
+			<p><?php esc_html_e( 'The plugin creates real test images, so this table shows what actually works on this server.', 'sylar-image-converter' ); ?></p>
+			<table class="widefat striped">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Library', 'sylar-image-converter' ); ?></th>
+						<th><?php esc_html_e( 'Installed', 'sylar-image-converter' ); ?></th>
+						<th>WebP</th>
+						<th>AVIF</th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php foreach ( array( 'gd' => 'GD', 'imagick' => 'Imagick' ) as $engine => $label ) : ?>
+					<tr>
+						<td><?php echo esc_html( $label ); ?></td>
+						<?php foreach ( array( 'available', 'webp', 'avif' ) as $key ) : ?>
+						<td><?php echo $tests[ $engine ][ $key ] ? '<span class="syic-yes">✔ ' . esc_html__( 'Yes', 'sylar-image-converter' ) . '</span>' : '<span class="syic-no">✖ ' . esc_html__( 'No', 'sylar-image-converter' ) . '</span>'; ?></td>
+						<?php endforeach; ?>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+			<p class="syic-advice<?php echo $webp || $avif ? '' : ' syic-advice-error'; ?>">
+				<?php echo esc_html( $advice ); ?>
+				<?php if ( $webp || $avif ) : ?>
+					<?php esc_html_e( 'For the library, leave “Automatic”: the plugin will use one that works.', 'sylar-image-converter' ); ?>
+				<?php endif; ?>
+			</p>
+			<p>
+				<?php
+				/* translators: %s: size or "no limit". */
+				echo esc_html( sprintf( __( 'PHP memory limit: %s', 'sylar-image-converter' ), $memory > 0 ? size_format( $memory ) : __( 'no limit', 'sylar-image-converter' ) ) );
+				?>
+			</p>
+			<?php if ( ! function_exists( 'exif_read_data' ) ) : ?>
+			<p class="syic-error"><?php esc_html_e( 'The PHP EXIF extension is missing: some phone photos may be rotated incorrectly.', 'sylar-image-converter' ); ?></p>
+			<?php endif; ?>
+			<p><button type="button" class="button" data-syic-page="server_test"><?php esc_html_e( 'Test again', 'sylar-image-converter' ); ?></button></p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Outputs a checkbox.
+	 *
+	 * @param string $key   Setting key.
+	 * @param string $label Label.
+	 */
+	private static function checkbox( $key, $label ) {
+		printf(
+			'<p><label><input type="checkbox" name="%1$s[%2$s]" value="1" %3$s> %4$s</label></p>',
+			esc_attr( SYIC_Settings::OPTION ),
+			esc_attr( $key ),
+			checked( SYIC_Settings::get( $key ), 1, false ),
+			esc_html( $label )
+		);
+	}
+
+	/**
+	 * Outputs a table row with a number field.
+	 *
+	 * @param string $key         Setting key.
+	 * @param string $label       Label.
+	 * @param int    $min         Minimum.
+	 * @param int    $max         Maximum.
+	 * @param string $description Optional description.
+	 */
+	private static function number( $key, $label, $min, $max, $description = '' ) {
+		printf(
+			'<tr><th scope="row"><label for="syic-%2$s">%3$s</label></th><td><input type="number" class="small-text" id="syic-%2$s" name="%1$s[%2$s]" value="%4$d" min="%5$d" max="%6$d">%7$s</td></tr>',
+			esc_attr( SYIC_Settings::OPTION ),
+			esc_attr( $key ),
+			esc_html( $label ),
+			(int) SYIC_Settings::get( $key ),
+			(int) $min,
+			(int) $max,
+			$description ? '<p class="description">' . esc_html( $description ) . '</p>' : ''
+		);
+	}
+}

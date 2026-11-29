@@ -1,0 +1,181 @@
+.syic-card {
+  box-sizing: border-box;
+  max-width: 960px;
+  margin: 16px 0;
+  padding: 4px 20px 16px;
+  background: #fff;
+  border: 1px solid #c3c4c7;
+  border-radius: 4px;
+}
+
+.syic-card progress,
+#syic-selected progress {
+  display: block;
+  width: 100%;
+  height: 18px;
+}
+
+.syic-card .spinner,
+.syic-panel .spinner {
+  float: none;
+  margin: 0 6px;
+}
+
+.syic-card label {
+  margin-right: 12px;
+}
+
+.syic-page .nav-tab-wrapper {
+  margin-bottom: 16px;
+}
+
+.syic-count {
+  display: inline-block;
+  min-width: 10px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #646970;
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.syic-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  max-width: 960px;
+}
+
+.syic-stats div {
+  padding: 12px 20px;
+  background: #fff;
+  border: 1px solid #c3c4c7;
+  border-radius: 4px;
+}
+
+.syic-stats strong {
+  display: block;
+  font-size: 20px;
+  line-height: 1.4;
+}
+
+.syic-stats span {
+  color: #646970;
+}
+
+.syic-load {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+
+.syic-card .syic-load label {
+  margin: 0;
+}
+
+.syic-load input {
+  display: block;
+  width: 110px;
+  margin-top: 4px;
+}
+
+.syic-card .syic-message:empty {
+  display: none;
+}
+
+.syic-estimate {
+  padding: 10px 12px;
+  border-left: 4px solid #00a32a;
+  background: #f0f6f0;
+  font-weight: 600;
+}
+
+.syic-page [hidden] {
+  display: none !important;
+}
+
+.syic-log-full {
+  max-height: 70vh;
+}
+
+.syic-nowrap {
+  white-space: nowrap;
+}
+
+#syic-selected .button {
+  margin: 8px 0 10px;
+}
+
+.syic-indent {
+  margin-left: 24px !important;
+}
+
+.syic-advice {
+  padding: 10px 12px;
+  border-left: 4px solid #2271b1;
+  background: #f0f6fc;
+}
+
+.syic-advice-error {
+  border-left-color: #b32d2e;
+  background: #fcf0f1;
+}
+
+.syic-page .notice.inline {
+  box-sizing: border-box;
+  max-width: 960px;
+  margin: 16px 0;
+}
+
+.syic-log {
+  max-height: 360px;
+  overflow: auto;
+}
+
+.syic-yes {
+  color: #007017;
+}
+
+.syic-no,
+.syic-error,
+.widefat td.syic-error {
+  color: #b32d2e;
+}
+
+.syic-panel p {
+  margin: 0 0 6px;
+}
+
+.syic-panel details {
+  margin: 0 0 8px;
+}
+
+.syic-panel summary {
+  cursor: pointer;
+}
+
+.syic-panel details label {
+  display: block;
+  margin: 6px 0;
+}
+
+.syic-panel details input[type="number"] {
+  width: 90px;
+}
+
+.syic-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.syic-panel .spinner:not(.is-active) {
+  display: none;
+}
+
+.column-syic {
+  width: 220px;
+}

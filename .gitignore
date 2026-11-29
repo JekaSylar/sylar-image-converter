@@ -1,0 +1,24 @@
+# Hidden files and folders: editors, local tools and settings
+.*
+!.gitignore
+!.gitattributes
+
+# Local notes: only README.md is published
+/*.md
+!/README.md
+
+# Operating system files
+Thumbs.db
+desktop.ini
+
+# Logs, archives, backups and database dumps
+*.log
+*.zip
+*.sql
+*.bak
+*.tmp
+*~
+
+# Dependencies
+node_modules/
+vendor/
