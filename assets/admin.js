@@ -303,6 +303,24 @@
     });
   });
 
+  // Settings: shows the chosen format next to each source and what the server supports.
+  const target = document.getElementById("syic-format");
+  if (target) {
+    const showTarget = () => {
+      const name = target.selectedOptions[0].dataset.name;
+      document.querySelectorAll("[data-target-name]").forEach((item) => (item.textContent = name));
+      document.querySelectorAll("[data-works]").forEach((row) => {
+        const works = row.dataset.works.split(" ").includes(target.value);
+        const box = row.querySelector("input");
+        row.hidden = row.dataset.source === target.value;
+        row.querySelector("[data-unsupported]").hidden = works;
+        box.disabled = !works && !box.checked;
+      });
+    };
+    target.addEventListener("change", showTarget);
+    showTarget(); // The browser can restore the selected format after a reload.
+  }
+
   const root = document.querySelector("[data-runner]");
   if (!root) return;
 

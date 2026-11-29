@@ -37,6 +37,12 @@ class SYIC_Settings {
 	);
 
 	/**
+	 * Allowed minimum saving for recompression, in percent. Compressing a photo again with the same
+	 * quality usually saves less than 10%, so a lower limit would reduce the quality for almost nothing.
+	 */
+	const RECOMPRESS_LIMITS = array( 10, 90 );
+
+	/**
 	 * Server load settings and their maximum values. They are saved separately from the settings form.
 	 */
 	const LOAD = array(
@@ -64,6 +70,8 @@ class SYIC_Settings {
 			'bmp'              => 0,
 			'webp'             => 0,
 			'avif'             => 0,
+			'recompress'       => 0,
+			'recompress_min'   => 25,
 			'engine'           => 'auto',
 			'delete_originals' => 0,
 			'backup_days'      => 14,
@@ -125,7 +133,7 @@ class SYIC_Settings {
 		$input = is_array( $input ) ? $input : array();
 		$clean = self::defaults();
 
-		foreach ( array_merge( array( 'auto', 'redirects', 'delete_originals' ), array_keys( self::SOURCES ) ) as $key ) {
+		foreach ( array_merge( array( 'auto', 'redirects', 'delete_originals', 'recompress' ), array_keys( self::SOURCES ) ) as $key ) {
 			$clean[ $key ] = empty( $input[ $key ] ) ? 0 : 1;
 		}
 
@@ -140,6 +148,10 @@ class SYIC_Settings {
 
 		$clean['max_edge']    = isset( $input['max_edge'] ) ? self::max_edge( $input['max_edge'] ) : $clean['max_edge'];
 		$clean['backup_days'] = isset( $input['backup_days'] ) ? max( 1, min( 14, absint( $input['backup_days'] ) ) ) : $clean['backup_days'];
+
+		if ( isset( $input['recompress_min'] ) ) {
+			$clean['recompress_min'] = max( self::RECOMPRESS_LIMITS[0], min( self::RECOMPRESS_LIMITS[1], absint( $input['recompress_min'] ) ) );
+		}
 
 		// The settings form does not contain these fields, so keep the saved values.
 		$saved = self::all();
@@ -236,7 +248,9 @@ class SYIC_Settings {
 	}
 
 	/**
-	 * Source MIME types enabled in the settings, without the format that images are converted to.
+	 * Source MIME types enabled in the settings.
+	 *
+	 * Images that already have the chosen format are included only if recompression is on.
 	 *
 	 * @return string[]
 	 */
@@ -244,7 +258,7 @@ class SYIC_Settings {
 		$all   = self::all();
 		$mimes = array();
 		foreach ( self::SOURCES as $key => $mime ) {
-			if ( $all[ $key ] && $key !== $all['format'] ) {
+			if ( $key === $all['format'] ? $all['recompress'] : $all[ $key ] ) {
 				$mimes[] = $mime;
 			}
 		}
@@ -253,15 +267,16 @@ class SYIC_Settings {
 	}
 
 	/**
-	 * Formats that an image can be converted to. A WebP or AVIF image has only one: the other format.
+	 * Formats that an image can be converted to.
 	 *
-	 * @param string $mime MIME type of the image.
+	 * @param string $mime       MIME type of the image.
+	 * @param bool   $recompress Whether a WebP or AVIF image can also keep its format.
 	 * @return string[] Empty when the image type is not supported.
 	 */
-	public static function targets( $mime ) {
+	public static function targets( $mime, $recompress ) {
 		$source = array_search( $mime, self::SOURCES, true );
 
-		return $source ? array_values( array_diff( array_keys( self::FORMATS ), array( $source ) ) ) : array();
+		return $source ? array_values( array_diff( array_keys( self::FORMATS ), $recompress ? array() : array( $source ) ) ) : array();
 	}
 
 	/**

@@ -17,6 +17,7 @@ Many converters create a WebP or AVIF copy next to every image, so the uploads f
 ### Conversion
 
 - Converts JPEG, PNG, GIF and BMP images to WebP or AVIF, WebP to AVIF, and AVIF to WebP.
+- Can recompress WebP and AVIF images that are too large, without repeatedly reducing their quality.
 - Converts new uploads automatically: media library, post editors, featured images and the REST API.
 - Converts existing images one by one, selected in the media library, by upload year or all at once.
 - Shows progress, percentage and remaining time, with pause, stop and a retry button for failed images.
@@ -104,18 +105,40 @@ JPEG and PNG are enabled by default. Turn on the other formats in **Settings →
 | --- | --- | --- |
 | JPEG, PNG | WebP or AVIF | Yes |
 | GIF (not animated), BMP | WebP or AVIF | No |
-| WebP | AVIF | No |
-| AVIF | WebP | No |
+| WebP | AVIF, or WebP with recompression | No |
+| AVIF | WebP, or AVIF with recompression | No |
 
 A format can be turned on only if your server can open it and create the new file. If your server cannot create AVIF yet, use WebP now and switch to AVIF later.
 
 ### From WebP to AVIF
 
-1. In the **Settings** tab, choose **AVIF** in **Convert to**, turn on **WebP → AVIF** in **Source formats** and save the settings.
+1. In the **Settings** tab, choose **AVIF** in **Convert to**, turn on **WebP → AVIF** in **Source formats** (it appears after you choose AVIF) and save the settings.
 2. If the images still have backups, restore the originals first. Leave the option to exclude the restored images off. Converting an original gives better quality than converting a WebP image.
 3. In the **Conversion** tab, click **Check without changes** and then **Convert all**.
 
 WebP images without a backup are converted directly, including those created by this plugin. The WebP files are then backed up, so you can return to them. Links to the first originals and to the WebP files are redirected to the AVIF files if redirects are on.
+
+### Recompression
+
+Recompression (WebP → WebP or AVIF → AVIF) helps if images were uploaded with a high quality or in a large size. It is off by default because each compression reduces the quality a little. The plugin therefore follows these rules:
+
+- The main file **and** all files together must both become at least 25% smaller. You can choose 10–90%. Otherwise, the original is kept.
+- An image is recompressed only once. Images that the plugin has already converted or recompressed are never recompressed, even after their backup has been deleted. If you restore the original, it can be processed again.
+- The new file gets a new name, for example `photo-1.webp`. Links are updated, and the original can be restored while its backup is kept.
+
+In our test with 12 photos, recompressing WebP images to quality 80 saved:
+
+| Original quality | Saved |
+| --- | --- |
+| 95 | 42–62% |
+| 90 | 28–41% |
+| 86 | 14–22% |
+| 80 | 1–7% |
+| 60 | Nothing: the files became larger |
+
+A "smaller than before" check would therefore not be enough: it would compress images with quality 80 again for almost no benefit. With the 25% limit, they are skipped.
+
+To use it, turn it on in **Settings → WebP / AVIF → Settings → Recompression**, save the settings and click **Check without changes** in the **Conversion** tab. If automatic conversion is on, recompression also applies to new uploads. You can also recompress a single image in the media library. The same saving limit applies.
 
 ## Limitations
 

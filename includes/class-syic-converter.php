@@ -180,10 +180,15 @@ class SYIC_Converter {
 	/**
 	 * Fingerprint of the options, so a skipped image is retried only after they change.
 	 *
-	 * @param array $options Conversion options.
+	 * @param array  $options Conversion options.
+	 * @param string $mime    MIME type of the image.
 	 * @return string
 	 */
-	public static function signature( $options ) {
+	public static function signature( $options, $mime ) {
+		if ( 'image/' . $options['format'] === $mime ) {
+			$options['recompress_min'] = (int) SYIC_Settings::get( 'recompress_min' );
+		}
+
 		return md5( (string) wp_json_encode( $options ) );
 	}
 
@@ -219,9 +224,11 @@ class SYIC_Converter {
 			return new WP_Error( 'syic_blocked', $blocked );
 		}
 
-		$options = SYIC_Settings::conversion( $override );
-		if ( ! in_array( $options['format'], SYIC_Settings::targets( get_post_mime_type( $id ) ), true ) ) {
-			return new WP_Error( 'syic_same', __( 'The image already has this format.', 'sylar-image-converter' ) );
+		$mime       = (string) get_post_mime_type( $id );
+		$options    = SYIC_Settings::conversion( $override );
+		$recompress = 'image/' . $options['format'] === $mime;
+		if ( $recompress && '' !== $state ) {
+			return new WP_Error( 'syic_repeated', __( 'The plugin has already processed this image. Compressing it again in the same format would only reduce its quality.', 'sylar-image-converter' ) );
 		}
 
 		$main     = (string) get_attached_file( $id );
@@ -271,13 +278,25 @@ class SYIC_Converter {
 			'links'      => 0,
 		);
 
-		if ( $new_bytes >= $old_bytes ) {
+		$enough = $new_bytes < $old_bytes;
+		if ( $recompress ) {
+			// Each compression reduces the quality, so the saving must be worth it. The main file is checked
+			// separately: smaller thumbnails alone are not a reason to compress it again.
+			$percent = (int) SYIC_Settings::get( 'recompress_min' );
+			$share   = 1 - $percent / 100;
+			$enough  = $new_bytes <= $old_bytes * $share && $built['files'][ $built['main'] ]['bytes'] <= $old['all'][ $main_rel ] * $share;
+
+			/* translators: %d: percentage. */
+			$result['message'] = sprintf( __( 'Skipped: recompression would save less than %d%%, so the original was kept to protect its quality.', 'sylar-image-converter' ), $percent );
+		}
+
+		if ( ! $enough ) {
 			if ( ! $args['dry'] ) {
 				update_post_meta(
 					$id,
 					SYIC_Store::SKIP,
 					array(
-						'sig' => self::signature( $options ),
+						'sig' => self::signature( $options, $mime ),
 						'old' => $old_bytes,
 						'new' => $new_bytes,
 					)
@@ -307,7 +326,7 @@ class SYIC_Converter {
 		$record = array(
 			'previous'      => $previous, // Must come first: the statistics use the last sizes in the record.
 			'old_file'      => $main_rel,
-			'old_mime'      => get_post_mime_type( $id ),
+			'old_mime'      => $mime,
 			'old_meta'      => $metadata,
 			'old_files'     => array(),
 			'new_file'      => $built['main'],

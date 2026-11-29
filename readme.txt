@@ -2,7 +2,7 @@
 Contributors: sylar
 Requires at least: 6.5
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,6 +11,7 @@ Converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF on your own s
 == Description ==
 
 * Converts JPEG, PNG, GIF and BMP images to WebP or AVIF, WebP to AVIF, and AVIF to WebP. Only JPEG and PNG are on by default.
+* Can recompress WebP and AVIF images. It is off by default, works only once per image and only if the saving is large enough (25% by default).
 * Converts new uploads: media library, post editors, featured images and the REST API.
 * Converts existing images one by one or in bulk, with progress, remaining time, pause and stop.
 * Checks a random sample or all images and shows the savings without changing anything.
@@ -47,6 +48,12 @@ Always make a full backup of the files and database before a bulk conversion.
 * `sylar_image_converter_purge_cache` (action): page caches should be cleared.
 
 == Changelog ==
+
+= 1.5.0 =
+* Recompression of WebP and AVIF images without changing the format. It is off by default.
+* Recompression requires a minimum saving (25% by default) for the main file and for all files together, so images that are already well compressed are usually skipped.
+* Images that the plugin has already processed are never recompressed.
+* The settings show what each source format is converted to, for example JPEG → AVIF.
 
 = 1.4.0 =
 * New source formats: GIF, BMP, WebP (to AVIF) and AVIF (to WebP). They are off by default.

@@ -92,7 +92,7 @@ class SYIC_Page {
 
 			<div class="syic-card">
 				<h2><?php esc_html_e( 'Convert existing images', 'sylar-image-converter' ); ?></h2>
-				<p><?php esc_html_e( 'If the new files with thumbnails are not smaller, the original is kept. Images with links that cannot be changed safely are skipped. Keep this tab open until the end.', 'sylar-image-converter' ); ?></p>
+				<p><?php esc_html_e( 'If the new files with thumbnails are not smaller, or recompression would save too little, the original is kept. Images with links that cannot be changed safely are skipped. Keep this tab open until the end.', 'sylar-image-converter' ); ?></p>
 				<p class="syic-buttons">
 					<?php self::year_select( SYIC_Settings::mimes(), '' ); ?>
 					<button type="button" class="button button-primary" data-run="convert"><?php esc_html_e( 'Convert all', 'sylar-image-converter' ); ?></button>
@@ -174,27 +174,43 @@ class SYIC_Page {
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Source formats', 'sylar-image-converter' ); ?></th>
-					<td>
-						<?php
-						foreach ( SYIC_Settings::SOURCES as $key => $mime ) {
-							self::source( $key, $mime );
-						}
-						?>
-						<p class="description"><?php esc_html_e( 'WebP is converted only if you choose AVIF below, and AVIF only if you choose WebP. This includes images that the plugin has already converted, once their backup has been deleted. If there is still a backup, restore the original first: the quality will be better. Animated images are skipped.', 'sylar-image-converter' ); ?></p>
-					</td>
-				</tr>
-				<tr>
 					<th scope="row"><label for="syic-format"><?php esc_html_e( 'Convert to', 'sylar-image-converter' ); ?></label></th>
 					<td>
 						<select id="syic-format" name="<?php echo esc_attr( $option ); ?>[format]">
 							<?php foreach ( SYIC_Settings::FORMATS as $format => $label ) : ?>
-							<option value="<?php echo esc_attr( $format ); ?>" <?php selected( $settings['format'], $format ); ?> <?php disabled( ! SYIC_Encoder::supports( $format ) && $settings['format'] !== $format ); ?>>
+							<option value="<?php echo esc_attr( $format ); ?>" data-name="<?php echo esc_attr( $label ); ?>" <?php selected( $settings['format'], $format ); ?> <?php disabled( ! SYIC_Encoder::supports( $format ) && $settings['format'] !== $format ); ?>>
 								<?php echo esc_html( SYIC_Encoder::supports( $format ) ? $label : $label . ' — ' . __( 'not supported by the server', 'sylar-image-converter' ) ); ?>
 							</option>
 							<?php endforeach; ?>
 						</select>
 						<p class="description"><?php esc_html_e( 'AVIF files are often smaller but take longer to create.', 'sylar-image-converter' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Source formats', 'sylar-image-converter' ); ?></th>
+					<td>
+						<?php
+						foreach ( SYIC_Settings::SOURCES as $key => $mime ) {
+							self::source( $key, $mime, $settings );
+						}
+						?>
+						<p class="description"><?php esc_html_e( 'Images that the plugin has already converted to another format are included once their backup has been deleted. If there is still a backup, restore the original first: the quality will be better. Animated images are skipped.', 'sylar-image-converter' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Recompression', 'sylar-image-converter' ); ?></th>
+					<td>
+						<?php self::recompress( $settings ); ?>
+						<p class="syic-indent">
+							<label>
+								<?php
+								/* translators: 1: lowest percentage, 2: highest percentage. */
+								echo esc_html( sprintf( __( 'Only if they become smaller by at least this percentage (%1$d–%2$d)', 'sylar-image-converter' ), SYIC_Settings::RECOMPRESS_LIMITS[0], SYIC_Settings::RECOMPRESS_LIMITS[1] ) );
+								?>
+								<input type="number" class="small-text" name="<?php echo esc_attr( $option ); ?>[recompress_min]" value="<?php echo (int) $settings['recompress_min']; ?>" min="<?php echo (int) SYIC_Settings::RECOMPRESS_LIMITS[0]; ?>" max="<?php echo (int) SYIC_Settings::RECOMPRESS_LIMITS[1]; ?>">
+							</label>
+						</p>
+						<p class="description"><?php esc_html_e( 'Useful for images that were uploaded with a high quality or in a large size. Each compression reduces the quality a little, so the plugin does this only once and never recompresses images that it has already processed. The main file and all files together must both become smaller by this percentage. With 25%, images that are already well compressed are usually skipped. If automatic conversion is on, this also applies to new uploads. The new files get new names, and the links are updated.', 'sylar-image-converter' ); ?></p>
 					</td>
 				</tr>
 				<tr>
@@ -470,43 +486,83 @@ class SYIC_Page {
 	}
 
 	/**
-	 * Outputs the checkbox of a source format. It can be turned on only if the server can convert this format.
+	 * Outputs the checkbox of a source format. The script updates it when another format is chosen.
 	 *
-	 * @param string $key  Setting key.
-	 * @param string $mime MIME type.
+	 * @param string $key      Setting key.
+	 * @param string $mime     MIME type.
+	 * @param array  $settings Settings.
 	 */
-	private static function source( $key, $mime ) {
-		$label   = strtoupper( $key );
-		$formats = SYIC_Settings::targets( $mime );
-		if ( 1 === count( $formats ) ) {
-			$label = SYIC_Settings::FORMATS[ $key ] . ' → ' . SYIC_Settings::FORMATS[ $formats[0] ];
+	private static function source( $key, $mime, $settings ) {
+		$works = array();
+		foreach ( SYIC_Settings::targets( $mime, false ) as $format ) {
+			if ( SYIC_Encoder::supports( $format, 'auto', $mime ) ) {
+				$works[] = $format;
+			}
 		}
 
-		$works = false;
-		foreach ( $formats as $format ) {
-			$works = $works || SYIC_Encoder::supports( $format, 'auto', $mime );
+		$name = isset( SYIC_Settings::FORMATS[ $key ] ) ? SYIC_Settings::FORMATS[ $key ] : strtoupper( $key );
+		self::direction( $key, $key, esc_html( $name ), $works, $settings );
+	}
+
+	/**
+	 * Outputs the checkbox that turns on recompression.
+	 *
+	 * @param array $settings Settings.
+	 */
+	private static function recompress( $settings ) {
+		$works = array();
+		foreach ( array_keys( SYIC_Settings::FORMATS ) as $format ) {
+			if ( SYIC_Encoder::supports( $format, 'auto', 'image/' . $format ) ) {
+				$works[] = $format;
+			}
 		}
 
-		self::checkbox(
-			$key,
-			$works ? $label : $label . ' — ' . __( 'not supported by the server', 'sylar-image-converter' ),
-			! $works && ! SYIC_Settings::get( $key )
+		$name = '<span data-target-name>' . esc_html( SYIC_Settings::FORMATS[ $settings['format'] ] ) . '</span>';
+		self::direction( 'recompress', '', esc_html__( 'Recompress images that already have this format', 'sylar-image-converter' ) . ': ' . $name, $works, $settings );
+	}
+
+	/**
+	 * Outputs a checkbox with the chosen format. It can be turned on only if the server supports this conversion.
+	 *
+	 * @param string   $key      Setting key.
+	 * @param string   $source   Source format. It is hidden if the same format is chosen.
+	 * @param string   $label    Escaped label.
+	 * @param string[] $works    Formats that the server can create from this source.
+	 * @param array    $settings Settings.
+	 */
+	private static function direction( $key, $source, $label, $works, $settings ) {
+		$format    = $settings['format'];
+		$supported = in_array( $format, $works, true );
+
+		// phpcs:disable WordPress.Security.EscapeOutput -- The label is escaped by the caller; the other unescaped values are fixed attributes.
+		printf(
+			'<p data-source="%1$s" data-works="%2$s"%3$s><label><input type="checkbox" name="%4$s[%5$s]" value="1" %6$s> %7$s → <span data-target-name>%8$s</span><span data-unsupported%9$s> — %10$s</span></label></p>',
+			esc_attr( $source ),
+			esc_attr( implode( ' ', $works ) ),
+			$source === $format ? ' hidden' : '',
+			esc_attr( SYIC_Settings::OPTION ),
+			esc_attr( $key ),
+			checked( $settings[ $key ], 1, false ) . disabled( ! $supported && ! $settings[ $key ], true, false ),
+			$label,
+			esc_html( SYIC_Settings::FORMATS[ $format ] ),
+			$supported ? ' hidden' : '',
+			esc_html__( 'not supported by the server', 'sylar-image-converter' )
 		);
+		// phpcs:enable
 	}
 
 	/**
 	 * Outputs a checkbox.
 	 *
-	 * @param string $key      Setting key.
-	 * @param string $label    Label.
-	 * @param bool   $disabled Whether the checkbox is disabled.
+	 * @param string $key   Setting key.
+	 * @param string $label Label.
 	 */
-	private static function checkbox( $key, $label, $disabled = false ) {
+	private static function checkbox( $key, $label ) {
 		printf(
 			'<p><label><input type="checkbox" name="%1$s[%2$s]" value="1" %3$s> %4$s</label></p>',
 			esc_attr( SYIC_Settings::OPTION ),
 			esc_attr( $key ),
-			checked( SYIC_Settings::get( $key ), 1, false ) . disabled( $disabled, true, false ),
+			checked( SYIC_Settings::get( $key ), 1, false ),
 			esc_html( $label )
 		);
 	}
