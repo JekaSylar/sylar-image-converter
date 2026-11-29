@@ -1,6 +1,6 @@
 <?php
 /**
- * GD editor with support for palette (256-colour) images.
+ * GD editor with support for palette (256-colour) and lossless WebP images.
  *
  * @package Sylar_Image_Converter
  */
@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * GD cannot save palette images as WebP, so they are converted to true colour after loading.
+ * WordPress uses a special quality for lossless WebP sources, which AVIF does not accept.
  */
 class SYIC_GD_Editor extends WP_Image_Editor_GD {
 
@@ -31,5 +32,16 @@ class SYIC_GD_Editor extends WP_Image_Editor_GD {
 		}
 
 		return $loaded;
+	}
+
+	/**
+	 * Sets the quality without the special value for lossless WebP sources.
+	 *
+	 * @param int|null $quality Quality, or null for the default.
+	 * @param array    $dims    Image dimensions (WordPress 6.8+).
+	 * @return true|WP_Error
+	 */
+	public function set_quality( $quality = null, $dims = array() ) {
+		return WP_Image_Editor::set_quality( $quality, $dims );
 	}
 }

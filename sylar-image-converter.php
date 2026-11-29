@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       Sylar Image Converter – WebP & AVIF
- * Description:       Converts JPEG and PNG images to WebP or AVIF on your own server, safely updates their links and can restore the originals. No external services.
- * Version:           1.3.0
+ * Description:       Converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF on your own server, safely updates their links and can restore the originals. No external services.
+ * Version:           1.4.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Sylar
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SYIC_VERSION', '1.3.0' );
+define( 'SYIC_VERSION', '1.4.0' );
 define( 'SYIC_FILE', __FILE__ );
 define( 'SYIC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SYIC_URL', plugin_dir_url( __FILE__ ) );

@@ -2,14 +2,15 @@
 Contributors: sylar
 Requires at least: 6.5
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Converts JPEG and PNG images to WebP or AVIF on your own server, safely updates their links and can restore the originals. No external services.
+Converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF on your own server, safely updates their links and can restore the originals. No external services.
 
 == Description ==
 
+* Converts JPEG, PNG, GIF and BMP images to WebP or AVIF, WebP to AVIF, and AVIF to WebP. Only JPEG and PNG are on by default.
 * Converts new uploads: media library, post editors, featured images and the REST API.
 * Converts existing images one by one or in bulk, with progress, remaining time, pause and stop.
 * Checks a random sample or all images and shows the savings without changing anything.
@@ -32,7 +33,9 @@ Always make a full backup of the files and database before a bulk conversion.
 
 * Custom database tables are not searched by default. Add them with the `sylar_image_converter_sources` filter.
 * Links in theme or plugin files and encoded data (for example base64) are not changed.
-* Animated PNG images, the site icon, files shared by several media items and images edited in WordPress are skipped.
+* Animated images (GIF, PNG, WebP and AVIF), the site icon, files shared by several media items and images edited in WordPress are skipped.
+* GIF images with a frame smaller than the image and AVIF images with stored rotation or mirroring are skipped.
+* HEIC, TIFF and SVG files are not converted.
 * Multisite is not supported officially.
 * The .htaccess file protects backups on Apache only. On nginx, deny access to `/wp-content/uploads/sylar-image-converter/`.
 
@@ -44,6 +47,16 @@ Always make a full backup of the files and database before a bulk conversion.
 * `sylar_image_converter_purge_cache` (action): page caches should be cleared.
 
 == Changelog ==
+
+= 1.4.0 =
+* New source formats: GIF, BMP, WebP (to AVIF) and AVIF (to WebP). They are off by default.
+* Images already converted to WebP can be converted to AVIF after their backup has been deleted. The WebP version can be restored while its backup is kept.
+* Redirects from the first originals lead to the newest files, and the savings of all conversions are counted.
+* The server test also checks which formats can be opened. Formats that do not work cannot be turned on.
+* Animated GIF, WebP and AVIF images are skipped, as well as GIF and AVIF images that would look different after conversion.
+* The chosen quality is used for lossless WebP images.
+* The page explains what happens when you pause or stop.
+* Clearer instructions for installing and updating with a ZIP file in the admin area.
 
 = 1.3.0 =
 * The savings check can include all images and shows the size before and after, the saved disk space and the percentage.

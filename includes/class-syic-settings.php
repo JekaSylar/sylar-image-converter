@@ -17,6 +17,26 @@ class SYIC_Settings {
 	const OPTION = 'syic_settings';
 
 	/**
+	 * Image types that can be converted: setting key => MIME type.
+	 */
+	const SOURCES = array(
+		'jpeg' => 'image/jpeg',
+		'png'  => 'image/png',
+		'gif'  => 'image/gif',
+		'bmp'  => 'image/bmp',
+		'webp' => 'image/webp',
+		'avif' => 'image/avif',
+	);
+
+	/**
+	 * Formats that can be created: setting key => name.
+	 */
+	const FORMATS = array(
+		'webp' => 'WebP',
+		'avif' => 'AVIF',
+	);
+
+	/**
 	 * Server load settings and their maximum values. They are saved separately from the settings form.
 	 */
 	const LOAD = array(
@@ -26,7 +46,8 @@ class SYIC_Settings {
 	);
 
 	/**
-	 * Default values.
+	 * Default values. The source formats added in version 1.4.0 are off, so that an update never
+	 * starts converting more images on its own.
 	 *
 	 * @return array
 	 */
@@ -39,6 +60,10 @@ class SYIC_Settings {
 			'max_edge'         => 2560,
 			'jpeg'             => 1,
 			'png'              => 1,
+			'gif'              => 0,
+			'bmp'              => 0,
+			'webp'             => 0,
+			'avif'             => 0,
 			'engine'           => 'auto',
 			'delete_originals' => 0,
 			'backup_days'      => 14,
@@ -100,7 +125,7 @@ class SYIC_Settings {
 		$input = is_array( $input ) ? $input : array();
 		$clean = self::defaults();
 
-		foreach ( array( 'auto', 'jpeg', 'png', 'redirects', 'delete_originals' ) as $key ) {
+		foreach ( array_merge( array( 'auto', 'redirects', 'delete_originals' ), array_keys( self::SOURCES ) ) as $key ) {
 			$clean[ $key ] = empty( $input[ $key ] ) ? 0 : 1;
 		}
 
@@ -200,7 +225,7 @@ class SYIC_Settings {
 	 */
 	public static function conversion( $override = array() ) {
 		$all    = self::all();
-		$format = isset( $override['format'] ) && in_array( $override['format'], array( 'webp', 'avif' ), true ) ? $override['format'] : $all['format'];
+		$format = isset( $override['format'] ) && isset( self::FORMATS[ $override['format'] ] ) ? $override['format'] : $all['format'];
 
 		return array(
 			'format'   => $format,
@@ -211,20 +236,32 @@ class SYIC_Settings {
 	}
 
 	/**
-	 * Source MIME types enabled in the settings.
+	 * Source MIME types enabled in the settings, without the format that images are converted to.
 	 *
 	 * @return string[]
 	 */
 	public static function mimes() {
+		$all   = self::all();
 		$mimes = array();
-		if ( self::get( 'jpeg' ) ) {
-			$mimes[] = 'image/jpeg';
-		}
-		if ( self::get( 'png' ) ) {
-			$mimes[] = 'image/png';
+		foreach ( self::SOURCES as $key => $mime ) {
+			if ( $all[ $key ] && $key !== $all['format'] ) {
+				$mimes[] = $mime;
+			}
 		}
 
 		return $mimes;
+	}
+
+	/**
+	 * Formats that an image can be converted to. A WebP or AVIF image has only one: the other format.
+	 *
+	 * @param string $mime MIME type of the image.
+	 * @return string[] Empty when the image type is not supported.
+	 */
+	public static function targets( $mime ) {
+		$source = array_search( $mime, self::SOURCES, true );
+
+		return $source ? array_values( array_diff( array_keys( self::FORMATS ), array( $source ) ) ) : array();
 	}
 
 	/**

@@ -224,6 +224,45 @@ class SYIC_Store {
 	}
 
 	/**
+	 * Cancels a conversion. If the image had already been converted before, its earlier record returns.
+	 *
+	 * @param int   $id     Attachment ID.
+	 * @param array $record Record of the cancelled conversion.
+	 */
+	public static function rewind( $id, $record ) {
+		if ( empty( $record['previous'] ) ) {
+			self::forget( $id );
+			return;
+		}
+
+		// The state changes first: the earlier record has no backup, so it must never look restorable.
+		update_post_meta( $id, self::STATE, 'final' );
+		update_post_meta( $id, self::RECORD, wp_slash( $record['previous'] ) );
+		delete_post_meta( $id, self::UNTIL );
+		delete_post_meta( $id, self::SKIP );
+	}
+
+	/**
+	 * Disk space saved by a conversion and all the earlier ones of the same image.
+	 *
+	 * @param array $record Record, which can be empty.
+	 * @return int
+	 */
+	public static function saved_bytes( $record ) {
+		$record = wp_parse_args(
+			$record,
+			array(
+				'old_bytes'     => 0,
+				'new_bytes'     => 0,
+				'disk_bytes'    => 0,
+				'earlier_bytes' => 0,
+			)
+		);
+
+		return (int) ( max( $record['old_bytes'], $record['disk_bytes'] ) - $record['new_bytes'] + $record['earlier_bytes'] );
+	}
+
+	/**
 	 * Takes the global lock: two conversions must not edit the same post at once.
 	 *
 	 * @param int $wait Seconds to wait.
@@ -257,7 +296,31 @@ class SYIC_Store {
 	}
 
 	/**
-	 * Saves redirects from the old paths.
+	 * Points the existing redirects of an attachment to other files.
+	 *
+	 * @param int   $id  Attachment ID.
+	 * @param array $map Current path => new path.
+	 */
+	private static function move_redirects( $id, $map ) {
+		global $wpdb;
+
+		foreach ( $map as $from => $to ) {
+			// phpcs:ignore WordPress.DB
+			$wpdb->update(
+				self::table(),
+				array( 'new_path' => $to ),
+				array(
+					'attachment_id' => $id,
+					'new_path'      => $from,
+				),
+				array( '%s' ),
+				array( '%d', '%s' )
+			);
+		}
+	}
+
+	/**
+	 * Saves redirects from the old paths. Redirects from earlier conversions lead to the new files too.
 	 *
 	 * @param int   $id  Attachment ID.
 	 * @param array $map Old path => new path.
@@ -265,6 +328,7 @@ class SYIC_Store {
 	public static function add_redirects( $id, $map ) {
 		global $wpdb;
 
+		self::move_redirects( $id, $map );
 		foreach ( $map as $old => $new ) {
 			// phpcs:ignore WordPress.DB
 			$wpdb->replace(
@@ -277,6 +341,30 @@ class SYIC_Store {
 				array( '%s', '%d', '%s' )
 			);
 		}
+	}
+
+	/**
+	 * Removes the redirects of a cancelled conversion and keeps those of the earlier ones.
+	 *
+	 * @param int   $id      Attachment ID.
+	 * @param array $map     Old path => new path.
+	 * @param array $reverse New path => old path.
+	 */
+	public static function revert_redirects( $id, $map, $reverse ) {
+		global $wpdb;
+
+		foreach ( array_keys( $map ) as $old ) {
+			// phpcs:ignore WordPress.DB
+			$wpdb->delete(
+				self::table(),
+				array(
+					'old_hash'      => md5( $old ),
+					'attachment_id' => $id,
+				),
+				array( '%s', '%d' )
+			);
+		}
+		self::move_redirects( $id, $reverse );
 	}
 
 	/**

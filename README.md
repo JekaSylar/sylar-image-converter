@@ -1,6 +1,6 @@
 # Sylar Image Converter – WebP & AVIF for WordPress
 
-A WordPress plugin that converts JPEG and PNG images to WebP or AVIF **on your own server**, safely updates their links across the site and can restore the originals.
+A WordPress plugin that converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF **on your own server**, safely updates their links across the site and can restore the originals.
 
 No API keys, accounts, quotas or external services: your images never leave your server.
 
@@ -10,15 +10,17 @@ No API keys, accounts, quotas or external services: your images never leave your
 
 ## Why this plugin
 
-Many converters create a WebP copy next to every image, so the uploads folder grows. This plugin **replaces** the original with the new file, updates the links in the database and frees the disk space used by the original once its backup is deleted. You can also choose not to keep backups. The original is removed only after the new files and all known links have been checked.
+Many converters create a WebP or AVIF copy next to every image, so the uploads folder grows. This plugin **replaces** the original with the new file, updates the links in the database and frees the disk space used by the original once its backup is deleted. You can also choose not to keep backups. The original is removed only after the new files and all known links have been checked.
 
 ## Features
 
 ### Conversion
 
+- Converts JPEG, PNG, GIF and BMP images to WebP or AVIF, WebP to AVIF, and AVIF to WebP.
 - Converts new uploads automatically: media library, post editors, featured images and the REST API.
 - Converts existing images one by one, selected in the media library, by upload year or all at once.
 - Shows progress, percentage and remaining time, with pause, stop and a retry button for failed images.
+- Stops safely: the current image is finished, everything already converted stays converted, and you can continue later.
 - Lets you set the format, quality and maximum size, also for a single image. Any image can be excluded.
 - Keeps the original if the new files, including thumbnails, are not smaller.
 
@@ -39,7 +41,7 @@ Many converters create a WebP copy next to every image, so the uploads folder gr
 
 ### Works on different hosting
 
-- Creates real test images to find out what GD and Imagick can do on your server, and tells you what to choose.
+- Creates and opens real test images to find out what GD and Imagick can do on your server, and tells you what to choose.
 - Lets you set how many images to process before a break, the break length and the delay after each image. You can change them while a task is running.
 - Waits longer automatically after a slow response or a failed request.
 - Keeps an error log, including PHP memory and time limits. Each error is deleted after 7 days, and the log can be cleared at any time.
@@ -55,14 +57,28 @@ The interface is available in English and Ukrainian.
 
 ## Installation
 
-1. Download this repository as a ZIP file (**Code → Download ZIP**) and extract it.
-2. Rename the extracted folder to `sylar-image-converter` if it has a different name.
-3. Upload the folder to `wp-content/plugins/`.
-4. Activate **Sylar Image Converter – WebP & AVIF** on the **Plugins** screen.
-5. Open **Settings → WebP / AVIF**.
+1. Download `sylar-image-converter.zip` from the [latest release](https://github.com/JekaSylar/sylar-image-converter/releases/latest). Do not extract it.
+2. In the WordPress admin area, open **Plugins → Add Plugin → Upload Plugin**.
+3. Choose the ZIP file, click **Install Now** and then **Activate Plugin**.
+4. Open **Settings → WebP / AVIF**.
+
+> [!TIP]
+> Use the ZIP file from a release, not **Code → Download ZIP**. The folder in that archive has a different name, so WordPress would install a second copy of the plugin instead of updating it.
 
 > [!NOTE]
 > New uploads are converted automatically as soon as the plugin is active. You can turn this off in the **Settings** tab.
+
+## Updating
+
+1. Wait until the current conversion or restore is finished, or stop it.
+2. Download `sylar-image-converter.zip` from the [latest release](https://github.com/JekaSylar/sylar-image-converter/releases/latest).
+3. Upload it in **Plugins → Add Plugin → Upload Plugin**, as for a new installation.
+4. Click **Replace current with uploaded**.
+
+You do not need FTP, and you do not need to deactivate or delete the plugin. Your settings, backups and conversion records are kept.
+
+> [!WARNING]
+> An update replaces the whole plugin folder, including any files you have added or changed there. If that folder is a Git working copy, update it with `git pull` instead: the ZIP file would delete the `.git` folder.
 
 ## Quick start
 
@@ -80,11 +96,34 @@ To undo the conversion, open the **Restore and backups** tab before the backups 
 > [!WARNING]
 > Originals cannot be restored after their backups have been deleted, or if you chose to delete them immediately.
 
+## Source formats
+
+JPEG and PNG are enabled by default. Turn on the other formats in **Settings → WebP / AVIF → Settings**. Any supported image can also be converted on its own in the media library.
+
+| Source | Converted to | Enabled by default |
+| --- | --- | --- |
+| JPEG, PNG | WebP or AVIF | Yes |
+| GIF (not animated), BMP | WebP or AVIF | No |
+| WebP | AVIF | No |
+| AVIF | WebP | No |
+
+A format can be turned on only if your server can open it and create the new file. If your server cannot create AVIF yet, use WebP now and switch to AVIF later.
+
+### From WebP to AVIF
+
+1. In the **Settings** tab, choose **AVIF** in **Convert to**, turn on **WebP → AVIF** in **Source formats** and save the settings.
+2. If the images still have backups, restore the originals first. Leave the option to exclude the restored images off. Converting an original gives better quality than converting a WebP image.
+3. In the **Conversion** tab, click **Check without changes** and then **Convert all**.
+
+WebP images without a backup are converted directly, including those created by this plugin. The WebP files are then backed up, so you can return to them. Links to the first originals and to the WebP files are redirected to the AVIF files if redirects are on.
+
 ## Limitations
 
 - Custom database tables are not searched by default. Add them with the `sylar_image_converter_sources` filter.
 - Links in theme or plugin files and in encoded data (for example, Base64) are not changed.
-- Animated PNG images, the site icon, files shared by several media items and images edited in WordPress are skipped.
+- Animated images (GIF, PNG, WebP and AVIF), the site icon, files shared by several media items and images edited in WordPress are skipped.
+- GIF images with a frame smaller than the image and AVIF images with stored rotation or mirroring are skipped, because image libraries can open them incorrectly.
+- HEIC, TIFF and SVG files are not converted. If WordPress turns a HEIC photo into a JPEG, that JPEG can be converted.
 - Multisite is not officially supported.
 - The `.htaccess` file protects the backups on Apache only. On nginx, deny access to the backup folder:
 

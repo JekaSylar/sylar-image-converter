@@ -126,7 +126,7 @@ class SYIC_Hooks {
 
 		$uri    = (string) wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ), PHP_URL_PATH ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Used only as a hash.
 		$prefix = trailingslashit( (string) wp_parse_url( wp_get_upload_dir()['baseurl'], PHP_URL_PATH ) );
-		if ( 0 !== strpos( $uri, $prefix ) || ! preg_match( '/\.(?:jpe?g|png)$/i', $uri ) ) {
+		if ( 0 !== strpos( $uri, $prefix ) || ! preg_match( '/\.(?:jpe?g|png|gif|bmp|webp|avif)$/i', $uri ) ) {
 			return;
 		}
 

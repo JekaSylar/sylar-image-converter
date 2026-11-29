@@ -174,7 +174,8 @@
   async function runSelected(form, task) {
     const panels = Array.from(form.querySelectorAll('tbody input[name="media[]"]:checked'))
       .map((box) => box.closest("tr").querySelector(".syic-panel"))
-      .filter((panel) => panel && panel.querySelector(`[data-syic="${task}"]`));
+      .filter((panel) => panel && panel.querySelector(`[data-syic="${task}"]`))
+      .filter((panel) => task !== "convert" || !panel.hasAttribute("data-manual"));
     if (!panels.length) {
       window.alert(t.nothing);
       return;

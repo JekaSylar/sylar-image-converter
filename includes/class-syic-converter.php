@@ -161,8 +161,8 @@ class SYIC_Converter {
 	 * @return string Empty when it can be converted.
 	 */
 	public static function blocked( $id ) {
-		if ( ! in_array( get_post_mime_type( $id ), array( 'image/jpeg', 'image/png' ), true ) ) {
-			return __( 'Only JPEG and PNG images can be converted.', 'sylar-image-converter' );
+		if ( ! in_array( get_post_mime_type( $id ), SYIC_Settings::SOURCES, true ) ) {
+			return __( 'Only JPEG, PNG, GIF, BMP, WebP and AVIF images can be converted.', 'sylar-image-converter' );
 		}
 		if ( get_post_meta( $id, SYIC_Store::EXCLUDED, true ) ) {
 			return __( 'This image is excluded from conversion.', 'sylar-image-converter' );
@@ -203,6 +203,10 @@ class SYIC_Converter {
 		if ( 'restoring' === $state ) {
 			return new WP_Error( 'syic_state', __( 'The restore was interrupted. Click Restore again to finish it.', 'sylar-image-converter' ) );
 		}
+		if ( 'backup' === $state ) {
+			// A new conversion would replace the record that is needed to restore the original.
+			return new WP_Error( 'syic_state', __( 'This image still has a backup. Restore the original first and then convert it: the quality will be better.', 'sylar-image-converter' ) );
+		}
 
 		$conflicts = SYIC_Settings::conflicts();
 		if ( $conflicts && ! $args['dry'] ) {
@@ -215,6 +219,11 @@ class SYIC_Converter {
 			return new WP_Error( 'syic_blocked', $blocked );
 		}
 
+		$options = SYIC_Settings::conversion( $override );
+		if ( ! in_array( $options['format'], SYIC_Settings::targets( get_post_mime_type( $id ) ), true ) ) {
+			return new WP_Error( 'syic_same', __( 'The image already has this format.', 'sylar-image-converter' ) );
+		}
+
 		$main     = (string) get_attached_file( $id );
 		$main_rel = SYIC_Store::relative( $main );
 		$metadata = is_array( $args['metadata'] ) ? $args['metadata'] : wp_get_attachment_metadata( $id );
@@ -224,11 +233,18 @@ class SYIC_Converter {
 		if ( ! empty( $metadata['sources'] ) ) {
 			return new WP_Error( 'syic_sources', __( 'Another plugin manages the formats of this image.', 'sylar-image-converter' ) );
 		}
-		if ( 'image/png' === get_post_mime_type( $id ) && SYIC_Encoder::is_animated_png( $main ) ) {
-			return new WP_Error( 'syic_animated', __( 'Animated PNG images are not converted.', 'sylar-image-converter' ) );
-		}
 
+		// The full-size original is checked too: WordPress can make a static copy of an animated upload.
 		$old = self::old_files( $main_rel, $metadata );
+		foreach ( array_keys( $old['all'] ) as $file ) {
+			$problem = SYIC_Encoder::problem( SYIC_Store::base() . $file );
+			if ( 'animated' === $problem ) {
+				return new WP_Error( 'syic_animated', __( 'Animated images are not converted.', 'sylar-image-converter' ) );
+			}
+			if ( 'unusual' === $problem ) {
+				return new WP_Error( 'syic_unusual', __( 'This image has an unusual structure and would look different after conversion, so it is skipped.', 'sylar-image-converter' ) );
+			}
+		}
 		if ( self::is_shared( $id, array_keys( $old['all'] ) ) ) {
 			return new WP_Error( 'syic_shared', __( 'Another media item uses the same file.', 'sylar-image-converter' ) );
 		}
@@ -238,8 +254,7 @@ class SYIC_Converter {
 			return new WP_Error( 'syic_space', __( 'Not enough free disk space.', 'sylar-image-converter' ) );
 		}
 
-		$options = SYIC_Settings::conversion( $override );
-		$built   = self::build( $id, $main_rel, $metadata, $options );
+		$built = self::build( $id, $main_rel, $metadata, $options );
 		if ( is_wp_error( $built ) ) {
 			return $built;
 		}
@@ -285,20 +300,26 @@ class SYIC_Converter {
 			return $result;
 		}
 
+		// The record of an earlier, finished conversion is needed if this one is cancelled or restored.
+		$previous = 'final' === $state ? SYIC_Store::record( $id ) : array();
+		unset( $previous['previous'] );
+
 		$record = array(
-			'old_file'    => $main_rel,
-			'old_mime'    => get_post_mime_type( $id ),
-			'old_meta'    => $metadata,
-			'old_files'   => array(),
-			'new_file'    => $built['main'],
-			'new_mime'    => 'image/' . $options['format'],
-			'new_meta'    => $built['metadata'],
-			'new_files'   => array(),
-			'map'         => $built['map'],
-			'old_bytes'   => $old_bytes,
-			'new_bytes'   => $new_bytes,
-			'disk_bytes'  => $result['disk_bytes'],
-			'backup_days' => SYIC_Settings::backup_days(),
+			'previous'      => $previous, // Must come first: the statistics use the last sizes in the record.
+			'old_file'      => $main_rel,
+			'old_mime'      => get_post_mime_type( $id ),
+			'old_meta'      => $metadata,
+			'old_files'     => array(),
+			'new_file'      => $built['main'],
+			'new_mime'      => 'image/' . $options['format'],
+			'new_meta'      => $built['metadata'],
+			'new_files'     => array(),
+			'map'           => $built['map'],
+			'old_bytes'     => $old_bytes,
+			'new_bytes'     => $new_bytes,
+			'disk_bytes'    => $result['disk_bytes'],
+			'earlier_bytes' => SYIC_Store::saved_bytes( $previous ),
+			'backup_days'   => SYIC_Settings::backup_days(),
 		);
 		foreach ( array_keys( $old['all'] ) as $file ) {
 			$record['old_files'][ $file ] = SYIC_Store::hash( SYIC_Store::base() . $file );
@@ -319,7 +340,7 @@ class SYIC_Converter {
 		$record['new_files'] = $published;
 
 		if ( ! SYIC_Store::save( $id, 'processing', $record ) ) {
-			SYIC_Store::forget( $id );
+			SYIC_Store::rewind( $id, $record );
 			self::remove_files( $published );
 			return new WP_Error( 'syic_record', __( 'The conversion data could not be saved.', 'sylar-image-converter' ) );
 		}
@@ -409,7 +430,7 @@ class SYIC_Converter {
 		// to the new files remains, both sets of files stay and the state allows a retry.
 		$left = ( new SYIC_References( self::reverse_map( $record ) ) )->plan();
 		if ( $reverted && $switched && ! is_wp_error( $left ) && ! $left['changes'] && ! $left['unresolved'] ) {
-			SYIC_Store::forget( $id );
+			SYIC_Store::rewind( $id, $record );
 			self::remove_files( $record['new_files'] );
 		}
 	}
@@ -526,11 +547,11 @@ class SYIC_Converter {
 			return new WP_Error( 'syic_verify', __( 'Some links still point to the converted file. Click Restore again.', 'sylar-image-converter' ) );
 		}
 
-		SYIC_Store::delete_redirects( $id );
+		SYIC_Store::revert_redirects( $id, $record['map'], $map );
 		if ( $exclude ) {
 			update_post_meta( $id, SYIC_Store::EXCLUDED, 1 ); // Otherwise the next bulk run would convert it again.
 		}
-		SYIC_Store::forget( $id );
+		SYIC_Store::rewind( $id, $record );
 		self::remove_files( $record['new_files'] );
 		SYIC_Store::remove_folder( 'backup', $id );
 

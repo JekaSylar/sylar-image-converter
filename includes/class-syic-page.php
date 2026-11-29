@@ -94,9 +94,10 @@ class SYIC_Page {
 				<h2><?php esc_html_e( 'Convert existing images', 'sylar-image-converter' ); ?></h2>
 				<p><?php esc_html_e( 'If the new files with thumbnails are not smaller, the original is kept. Images with links that cannot be changed safely are skipped. Keep this tab open until the end.', 'sylar-image-converter' ); ?></p>
 				<p class="syic-buttons">
-					<?php self::year_select( array( 'image/jpeg', 'image/png' ), '' ); ?>
+					<?php self::year_select( SYIC_Settings::mimes(), '' ); ?>
 					<button type="button" class="button button-primary" data-run="convert"><?php esc_html_e( 'Convert all', 'sylar-image-converter' ); ?></button>
 				</p>
+				<p class="description"><?php esc_html_e( 'You can pause or stop at any time: the current image will be finished, and everything already converted stays converted. Start again to continue with the remaining images.', 'sylar-image-converter' ); ?></p>
 			</div>
 
 			<?php self::progress(); ?>
@@ -130,7 +131,7 @@ class SYIC_Page {
 		<div data-runner>
 			<div class="syic-card">
 				<h2><?php esc_html_e( 'Restore originals', 'sylar-image-converter' ); ?></h2>
-				<p><?php esc_html_e( 'Restores the JPEG and PNG files and their links for every image that still has a backup. Keep this tab open until the end. To restore only some images, select them in the media library (list view) and choose “Restore originals” in the bulk actions.', 'sylar-image-converter' ); ?></p>
+				<p><?php esc_html_e( 'Restores the original files and their links for every image that still has a backup. Keep this tab open until the end. To restore only some images, select them in the media library (list view) and choose “Restore originals” in the bulk actions.', 'sylar-image-converter' ); ?></p>
 				<p>
 					<label><input type="checkbox" data-bulk="exclude"> <?php esc_html_e( 'Exclude the restored images from later bulk conversions', 'sylar-image-converter' ); ?></label>
 				</p>
@@ -176,16 +177,18 @@ class SYIC_Page {
 					<th scope="row"><?php esc_html_e( 'Source formats', 'sylar-image-converter' ); ?></th>
 					<td>
 						<?php
-						self::checkbox( 'jpeg', 'JPEG' );
-						self::checkbox( 'png', 'PNG' );
+						foreach ( SYIC_Settings::SOURCES as $key => $mime ) {
+							self::source( $key, $mime );
+						}
 						?>
+						<p class="description"><?php esc_html_e( 'WebP is converted only if you choose AVIF below, and AVIF only if you choose WebP. This includes images that the plugin has already converted, once their backup has been deleted. If there is still a backup, restore the original first: the quality will be better. Animated images are skipped.', 'sylar-image-converter' ); ?></p>
 					</td>
 				</tr>
 				<tr>
 					<th scope="row"><label for="syic-format"><?php esc_html_e( 'Convert to', 'sylar-image-converter' ); ?></label></th>
 					<td>
 						<select id="syic-format" name="<?php echo esc_attr( $option ); ?>[format]">
-							<?php foreach ( array( 'webp' => 'WebP', 'avif' => 'AVIF' ) as $format => $label ) : ?>
+							<?php foreach ( SYIC_Settings::FORMATS as $format => $label ) : ?>
 							<option value="<?php echo esc_attr( $format ); ?>" <?php selected( $settings['format'], $format ); ?> <?php disabled( ! SYIC_Encoder::supports( $format ) && $settings['format'] !== $format ); ?>>
 								<?php echo esc_html( SYIC_Encoder::supports( $format ) ? $label : $label . ' — ' . __( 'not supported by the server', 'sylar-image-converter' ) ); ?>
 							</option>
@@ -467,17 +470,43 @@ class SYIC_Page {
 	}
 
 	/**
+	 * Outputs the checkbox of a source format. It can be turned on only if the server can convert this format.
+	 *
+	 * @param string $key  Setting key.
+	 * @param string $mime MIME type.
+	 */
+	private static function source( $key, $mime ) {
+		$label   = strtoupper( $key );
+		$formats = SYIC_Settings::targets( $mime );
+		if ( 1 === count( $formats ) ) {
+			$label = SYIC_Settings::FORMATS[ $key ] . ' → ' . SYIC_Settings::FORMATS[ $formats[0] ];
+		}
+
+		$works = false;
+		foreach ( $formats as $format ) {
+			$works = $works || SYIC_Encoder::supports( $format, 'auto', $mime );
+		}
+
+		self::checkbox(
+			$key,
+			$works ? $label : $label . ' — ' . __( 'not supported by the server', 'sylar-image-converter' ),
+			! $works && ! SYIC_Settings::get( $key )
+		);
+	}
+
+	/**
 	 * Outputs a checkbox.
 	 *
-	 * @param string $key   Setting key.
-	 * @param string $label Label.
+	 * @param string $key      Setting key.
+	 * @param string $label    Label.
+	 * @param bool   $disabled Whether the checkbox is disabled.
 	 */
-	private static function checkbox( $key, $label ) {
+	private static function checkbox( $key, $label, $disabled = false ) {
 		printf(
 			'<p><label><input type="checkbox" name="%1$s[%2$s]" value="1" %3$s> %4$s</label></p>',
 			esc_attr( SYIC_Settings::OPTION ),
 			esc_attr( $key ),
-			checked( SYIC_Settings::get( $key ), 1, false ),
+			checked( SYIC_Settings::get( $key ), 1, false ) . disabled( $disabled, true, false ),
 			esc_html( $label )
 		);
 	}

@@ -284,9 +284,15 @@ class SYIC_Admin {
 	 * @return string Escaped HTML.
 	 */
 	private static function panel( $id, $message = '', $error = false ) {
-		$state  = SYIC_Store::state( $id );
-		$source = in_array( get_post_mime_type( $id ), array( 'image/jpeg', 'image/png' ), true );
-		if ( ! self::can_convert( $id ) || ( ! $source && '' === $state ) ) {
+		$state   = SYIC_Store::state( $id );
+		$mime    = (string) get_post_mime_type( $id );
+		$formats = SYIC_Settings::targets( $mime );
+
+		// WebP and AVIF images have only one possible format. Offer it only if the server can create it.
+		if ( 1 === count( $formats ) && ! SYIC_Encoder::supports( $formats[0], SYIC_Settings::get( 'engine' ), $mime ) ) {
+			$formats = array();
+		}
+		if ( ! self::can_convert( $id ) || ( ! $formats && '' === $state ) ) {
 			return '';
 		}
 
@@ -308,29 +314,39 @@ class SYIC_Admin {
 			/* translators: %s: date. */
 			$lines[]            = sprintf( __( 'The original can be restored until %s.', 'sylar-image-converter' ), wp_date( get_option( 'date_format' ), (int) get_post_meta( $id, SYIC_Store::UNTIL, true ) ) );
 			$buttons['restore'] = __( 'Restore original', 'sylar-image-converter' );
-		} elseif ( 'final' === $state ) {
-			$lines[] = __( 'Converted. The original has been deleted.', 'sylar-image-converter' );
 		} elseif ( 'processing' === $state ) {
 			$lines[]            = __( 'The conversion was interrupted.', 'sylar-image-converter' );
 			$buttons['convert'] = __( 'Finish conversion', 'sylar-image-converter' );
 		} elseif ( 'restoring' === $state ) {
 			$lines[]            = __( 'The restore was interrupted.', 'sylar-image-converter' );
 			$buttons['restore'] = __( 'Restore original', 'sylar-image-converter' );
-		} elseif ( $excluded ) {
-			$lines[]            = __( 'This image is excluded from conversion.', 'sylar-image-converter' );
-			$buttons['include'] = __( 'Allow conversion', 'sylar-image-converter' );
 		} else {
-			$buttons['convert'] = __( 'Convert', 'sylar-image-converter' );
-			$buttons['test']    = __( 'Compare size', 'sylar-image-converter' );
-			$buttons['exclude'] = __( 'Do not convert', 'sylar-image-converter' );
+			if ( 'final' === $state ) {
+				$lines[] = __( 'Converted. The original has been deleted.', 'sylar-image-converter' );
+			}
+			if ( $excluded ) {
+				$lines[]            = __( 'This image is excluded from conversion.', 'sylar-image-converter' );
+				$buttons['include'] = __( 'Allow conversion', 'sylar-image-converter' );
+			} elseif ( $formats ) {
+				$buttons['convert'] = 1 === count( $formats )
+					/* translators: %s: format name. */
+					? sprintf( __( 'Convert to %s', 'sylar-image-converter' ), SYIC_Settings::FORMATS[ $formats[0] ] )
+					: __( 'Convert', 'sylar-image-converter' );
+				$buttons['test']    = __( 'Compare size', 'sylar-image-converter' );
+				$buttons['exclude'] = __( 'Do not convert', 'sylar-image-converter' );
+			}
 		}
 
-		$html = '<div class="syic-panel" data-id="' . (int) $id . '">';
+		// Images that already have the format from the settings are converted only with their own button:
+		// a bulk action must not turn them into the other format.
+		$manual = isset( $buttons['test'] ) && ! in_array( SYIC_Settings::get( 'format' ), $formats, true );
+
+		$html = '<div class="syic-panel" data-id="' . (int) $id . '"' . ( $manual ? ' data-manual' : '' ) . '>';
 		foreach ( $lines as $line ) {
 			$html .= '<p>' . esc_html( $line ) . '</p>';
 		}
 		if ( isset( $buttons['test'] ) ) {
-			$html .= self::panel_options();
+			$html .= self::panel_options( $formats );
 		}
 
 		$html .= '<p class="syic-buttons">';
@@ -346,14 +362,16 @@ class SYIC_Admin {
 	/**
 	 * Per-image options.
 	 *
+	 * @param string[] $formats Formats to choose from.
 	 * @return string Escaped HTML.
 	 */
-	private static function panel_options() {
-		$options = SYIC_Settings::conversion();
+	private static function panel_options( $formats ) {
+		$default = SYIC_Settings::get( 'format' );
+		$options = SYIC_Settings::conversion( array( 'format' => in_array( $default, $formats, true ) ? $default : $formats[0] ) );
 
 		$html = '<details><summary>' . esc_html__( 'Options for this image', 'sylar-image-converter' ) . '</summary><label>' . esc_html__( 'Format', 'sylar-image-converter' ) . ' <select data-field="format">';
-		foreach ( array( 'webp', 'avif' ) as $format ) {
-			$html .= '<option value="' . $format . '" data-quality="' . (int) SYIC_Settings::get( 'quality_' . $format ) . '"' . selected( $options['format'], $format, false ) . disabled( SYIC_Encoder::supports( $format, $options['engine'] ), false, false ) . '>' . strtoupper( $format ) . '</option>';
+		foreach ( $formats as $format ) {
+			$html .= '<option value="' . $format . '" data-quality="' . (int) SYIC_Settings::get( 'quality_' . $format ) . '"' . selected( $options['format'], $format, false ) . disabled( SYIC_Encoder::supports( $format, $options['engine'] ), false, false ) . '>' . SYIC_Settings::FORMATS[ $format ] . '</option>';
 		}
 		$html .= '</select></label>';
 		$html .= '<label>' . esc_html__( 'Quality', 'sylar-image-converter' ) . ' <input type="number" min="1" max="100" data-field="quality" value="' . (int) $options['quality'] . '"></label>';
@@ -507,6 +525,8 @@ class SYIC_Admin {
 	/**
 	 * Images waiting for conversion, including interrupted conversions.
 	 *
+	 * Already converted images are included if their format is enabled as a source and they have no backup.
+	 *
 	 * @param int $year Upload year or 0 for all.
 	 * @return int[]
 	 */
@@ -525,7 +545,7 @@ class SYIC_Admin {
 					LEFT JOIN {$wpdb->postmeta} st ON st.post_id = p.ID AND st.meta_key = %s
 					LEFT JOIN {$wpdb->postmeta} ex ON ex.post_id = p.ID AND ex.meta_key = %s
 					LEFT JOIN {$wpdb->postmeta} s ON s.post_id = p.ID AND s.meta_key = %s
-					WHERE p.post_type = 'attachment' AND p.post_mime_type IN ({$marks}) AND st.meta_id IS NULL AND ex.meta_id IS NULL{$date}
+					WHERE p.post_type = 'attachment' AND p.post_mime_type IN ({$marks}) AND (st.meta_id IS NULL OR st.meta_value = 'final') AND ex.meta_id IS NULL{$date}
 					ORDER BY p.ID DESC",
 					array_merge( array( SYIC_Store::STATE, SYIC_Store::EXCLUDED, SYIC_Store::SKIP ), $mime )
 				)
@@ -636,11 +656,13 @@ class SYIC_Admin {
 		$size = "CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(r.meta_value, '\"%s\";i:', -1), ';', 1) AS SIGNED)";
 		$old  = sprintf( $size, 'old_bytes' );
 		$new  = sprintf( $size, 'new_bytes' );
-		$disk = sprintf( $size, 'disk_bytes' ); // 0 in the records of older versions.
+		// These two are 0 in the records of older versions.
+		$disk    = sprintf( $size, 'disk_bytes' );
+		$earlier = sprintf( $size, 'earlier_bytes' );
 		// phpcs:disable WordPress.DB
 		$done     = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT COUNT(*) AS images, SUM(GREATEST({$old}, {$disk}) - {$new}) AS bytes FROM {$wpdb->postmeta} st
+				"SELECT COUNT(*) AS images, SUM(GREATEST({$old}, {$disk}) - {$new} + {$earlier}) AS bytes FROM {$wpdb->postmeta} st
 				INNER JOIN {$wpdb->postmeta} r ON r.post_id = st.post_id AND r.meta_key = %s
 				WHERE st.meta_key = %s AND st.meta_value IN ('backup','final')",
 				SYIC_Store::RECORD,
