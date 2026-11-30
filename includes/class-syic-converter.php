@@ -42,6 +42,7 @@ class SYIC_Converter {
 	 *     @type bool       $dry      Only compare sizes and check links.
 	 *     @type bool       $fresh    A new upload, which cannot be linked anywhere yet.
 	 *     @type array|null $metadata Metadata that has not been saved yet.
+	 *     @type string     $task     Task name for the log. Detected automatically if it is empty.
 	 * }
 	 * @return array|WP_Error array( status, message, old_bytes, new_bytes, ... ).
 	 */
@@ -52,10 +53,12 @@ class SYIC_Converter {
 				'dry'      => false,
 				'fresh'    => false,
 				'metadata' => null,
+				'task'     => '',
 			)
 		);
 
 		$task = $args['dry'] ? 'test' : ( is_array( $args['metadata'] ) ? 'upload' : 'convert' );
+		$task = $args['task'] ? $args['task'] : $task;
 
 		return self::guarded(
 			$id,
@@ -87,7 +90,7 @@ class SYIC_Converter {
 	 * Runs a task under the lock, turns exceptions into errors and cleans temporary files.
 	 *
 	 * @param int      $id       Attachment ID.
-	 * @param string   $task     Task name for the log: convert, test, restore or upload.
+	 * @param string   $task     Task name for the log: convert, schedule, test, restore or upload.
 	 * @param callable $callback Task.
 	 * @return array|WP_Error
 	 */
@@ -131,10 +134,12 @@ class SYIC_Converter {
 	 *
 	 * The conversion state is not changed: an interrupted task can be continued as usual.
 	 * If no memory is left even for this, the script reports the failed request instead.
+	 *
+	 * @return string Message, or empty if nothing was interrupted.
 	 */
 	public static function log_fatal() {
 		if ( ! self::$active ) {
-			return;
+			return '';
 		}
 
 		list( $id, $task ) = self::$active;
@@ -152,6 +157,8 @@ class SYIC_Converter {
 
 		SYIC_Store::log( $id, $message, $task );
 		SYIC_Store::remove_folder( 'tmp', $id );
+
+		return $message;
 	}
 
 	/**
@@ -568,7 +575,7 @@ class SYIC_Converter {
 
 		SYIC_Store::revert_redirects( $id, $record['map'], $map );
 		if ( $exclude ) {
-			update_post_meta( $id, SYIC_Store::EXCLUDED, 1 ); // Otherwise the next bulk run would convert it again.
+			SYIC_Store::exclude( $id, 'restore' ); // Otherwise the next bulk run would convert it again.
 		}
 		SYIC_Store::rewind( $id, $record );
 		self::remove_files( $record['new_files'] );

@@ -24,6 +24,8 @@ class SYIC_Page {
 
 		$tabs    = array(
 			'convert'  => __( 'Conversion', 'sylar-image-converter' ),
+			'schedule' => __( 'Schedule', 'sylar-image-converter' ),
+			'excluded' => __( 'Exclusions', 'sylar-image-converter' ),
 			'backups'  => __( 'Restore and backups', 'sylar-image-converter' ),
 			'settings' => __( 'Settings', 'sylar-image-converter' ),
 			'log'      => __( 'Error log', 'sylar-image-converter' ),
@@ -41,12 +43,22 @@ class SYIC_Page {
 					<?php echo esc_html( $label ); ?>
 					<?php if ( 'log' === $tab ) : ?>
 					<span class="syic-count" data-stat="errors"><?php echo esc_html( $stats['errors'] ); ?></span>
+					<?php elseif ( 'excluded' === $tab ) : ?>
+					<span class="syic-count" data-stat="excluded"><?php echo esc_html( $stats['excluded'] ); ?></span>
 					<?php endif; ?>
 				</a>
 				<?php endforeach; ?>
 			</nav>
 
-			<?php call_user_func( array( __CLASS__, 'tab_' . $current ), $stats ); ?>
+			<?php
+			if ( 'schedule' === $current ) {
+				SYIC_Page_Schedule::render();
+			} elseif ( 'excluded' === $current ) {
+				SYIC_Page_Excluded::render();
+			} else {
+				call_user_func( array( __CLASS__, 'tab_' . $current ), $stats );
+			}
+			?>
 		</div>
 		<?php
 	}
@@ -92,25 +104,23 @@ class SYIC_Page {
 
 			<div class="syic-card">
 				<h2><?php esc_html_e( 'Convert existing images', 'sylar-image-converter' ); ?></h2>
-				<p><?php esc_html_e( 'If the new files with thumbnails are not smaller, or recompression would save too little, the original is kept. Images with links that cannot be changed safely are skipped. Keep this tab open until the end.', 'sylar-image-converter' ); ?></p>
+				<p><?php esc_html_e( 'If the new files with thumbnails are not smaller, or recompression would save too little, the original is kept. Images with links that cannot be changed safely are skipped. Keep this tab open until the end.', 'sylar-image-converter' ); ?>
+					<a href="<?php echo esc_url( SYIC_Admin::url( 'schedule' ) ); ?>"><?php esc_html_e( 'Convert in the background on a schedule', 'sylar-image-converter' ); ?></a>
+				</p>
 				<p class="syic-buttons">
-					<?php self::year_select( SYIC_Settings::mimes(), '' ); ?>
+					<?php
+					self::year_select( SYIC_Settings::mimes(), '' );
+					self::folder_select();
+					?>
 					<button type="button" class="button button-primary" data-run="convert"><?php esc_html_e( 'Convert all', 'sylar-image-converter' ); ?></button>
 				</p>
+				<p class="description"><?php esc_html_e( 'The year is the year of the upload. “No folder” means images that are directly in the uploads folder: they were uploaded while WordPress did not use year and month folders. They are converted in the same way as the others. With “All”, they are included.', 'sylar-image-converter' ); ?></p>
 				<p class="description"><?php esc_html_e( 'You can pause or stop at any time: the current image will be finished, and everything already converted stays converted. Start again to continue with the remaining images.', 'sylar-image-converter' ); ?></p>
 			</div>
 
 			<?php self::progress(); ?>
 		</div>
-
-		<?php if ( '0' !== $stats['excluded'] ) : ?>
-		<div class="syic-card">
-			<h2><?php esc_html_e( 'Excluded images', 'sylar-image-converter' ); ?></h2>
-			<p><?php esc_html_e( 'Bulk conversion does not touch these images. You excluded them manually or when restoring the originals.', 'sylar-image-converter' ); ?></p>
-			<p><button type="button" class="button" data-syic-page="allow_excluded"><?php esc_html_e( 'Allow conversion for all', 'sylar-image-converter' ); ?></button></p>
-		</div>
-			<?php
-		endif;
+		<?php
 	}
 
 	/**
@@ -280,11 +290,12 @@ class SYIC_Page {
 	private static function tab_log() {
 		$log   = array_reverse( SYIC_Store::log_entries() );
 		$tasks = array(
-			'convert' => __( 'Conversion', 'sylar-image-converter' ),
-			'restore' => __( 'Restoring', 'sylar-image-converter' ),
-			'test'    => __( 'Check', 'sylar-image-converter' ),
-			'upload'  => __( 'New upload', 'sylar-image-converter' ),
-			'delete'  => __( 'Deleting a backup', 'sylar-image-converter' ),
+			'convert'  => __( 'Conversion', 'sylar-image-converter' ),
+			'schedule' => __( 'Scheduled conversion', 'sylar-image-converter' ),
+			'restore'  => __( 'Restoring', 'sylar-image-converter' ),
+			'test'     => __( 'Check', 'sylar-image-converter' ),
+			'upload'   => __( 'New upload', 'sylar-image-converter' ),
+			'delete'   => __( 'Deleting a backup', 'sylar-image-converter' ),
 		);
 		_prime_post_caches( array_unique( wp_list_pluck( $log, 'id' ) ), false, false );
 		?>
@@ -351,20 +362,51 @@ class SYIC_Page {
 	}
 
 	/**
-	 * Server load fields. They are saved as soon as they change and also apply to a running task.
+	 * Names of the server load settings.
+	 *
+	 * @return string[]
 	 */
-	private static function load_card() {
-		$load   = SYIC_Settings::load();
-		$fields = array(
+	public static function load_fields() {
+		return array(
 			'batch_size'  => __( 'Take a break after this many images', 'sylar-image-converter' ),
 			'batch_pause' => __( 'Break length, seconds', 'sylar-image-converter' ),
 			'image_delay' => __( 'Delay after each image, seconds', 'sylar-image-converter' ),
 		);
+	}
+
+	/**
+	 * Outputs links to the pages of a list.
+	 *
+	 * @param int $total Number of items.
+	 * @param int $size  Items per page.
+	 * @param int $page  Current page.
+	 */
+	public static function pagination( $total, $size, $page ) {
+		$links = paginate_links(
+			array(
+				'base'      => add_query_arg( 'paged', '%#%' ),
+				'format'    => '',
+				'current'   => $page,
+				'total'     => (int) ceil( $total / $size ),
+				'prev_text' => '‹',
+				'next_text' => '›',
+			)
+		);
+		if ( $links ) {
+			echo '<p class="syic-pages">' . wp_kses_post( $links ) . '</p>';
+		}
+	}
+
+	/**
+	 * Server load fields. They are saved as soon as they change and also apply to a running task.
+	 */
+	private static function load_card() {
+		$load = SYIC_Settings::load();
 		?>
 		<div class="syic-card">
 			<h2><?php esc_html_e( 'Server breaks', 'sylar-image-converter' ); ?></h2>
 			<p class="syic-load">
-				<?php foreach ( $fields as $key => $label ) : ?>
+				<?php foreach ( self::load_fields() as $key => $label ) : ?>
 				<label><?php echo esc_html( $label ); ?>
 					<input type="number" min="0" max="<?php echo (int) SYIC_Settings::LOAD[ $key ]; ?>" value="<?php echo (int) $load[ $key ]; ?>" data-load="<?php echo esc_attr( $key ); ?>">
 				</label>
@@ -401,6 +443,32 @@ class SYIC_Page {
 			</select>
 		</label>
 		<?php
+	}
+
+	/**
+	 * Folder filter with the number of waiting images.
+	 */
+	private static function folder_select() {
+		?>
+		<label><?php esc_html_e( 'Folder', 'sylar-image-converter' ); ?>
+			<select data-bulk="folder">
+				<option value=""><?php esc_html_e( 'All', 'sylar-image-converter' ); ?></option>
+				<?php foreach ( SYIC_Queue::count_top( SYIC_Queue::find() ) as $folder => $count ) : ?>
+				<option value="<?php echo esc_attr( $folder ); ?>"><?php echo esc_html( self::folder_label( (string) $folder ) . ' (' . number_format_i18n( $count ) . ')' ); ?></option>
+				<?php endforeach; ?>
+			</select>
+		</label>
+		<?php
+	}
+
+	/**
+	 * Name of a folder for people.
+	 *
+	 * @param string $folder Folder.
+	 * @return string
+	 */
+	public static function folder_label( $folder ) {
+		return SYIC_Queue::ROOT === $folder ? __( 'No folder', 'sylar-image-converter' ) : $folder;
 	}
 
 	/**

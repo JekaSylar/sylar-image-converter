@@ -1,6 +1,6 @@
 <?php
 /**
- * Uninstall: removes only settings, the log and scheduled tasks.
+ * Uninstall: removes only settings, logs and scheduled tasks with their journals.
  *
  * Images, backups, conversion records and redirects are kept on purpose:
  * after the plugin is installed again, originals can still be restored.
@@ -15,6 +15,19 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 delete_option( 'syic_settings' );
 delete_option( 'syic_log' );
 delete_option( 'syic_version' );
+delete_option( 'syic_cron_log' );
+delete_option( 'syic_runner' );
+delete_option( 'syic_worker' );
 delete_transient( 'syic_server_test' );
+
+global $wpdb;
+// phpcs:disable WordPress.DB
+foreach ( array( 'jobs', 'job_items', 'job_runs' ) as $syic_table ) {
+	$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}syic_{$syic_table}" );
+}
+$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'syic\\_token\\_%'" );
+// phpcs:enable
+
+wp_clear_scheduled_hook( 'syic_run_jobs' );
 wp_clear_scheduled_hook( 'syic_purge_backups' );
 wp_clear_scheduled_hook( 'syic_purge_page_cache' );

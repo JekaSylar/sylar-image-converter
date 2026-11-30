@@ -15,7 +15,10 @@
     const body = new FormData();
     body.append("action", `syic_${action}`);
     body.append("nonce", data.nonce);
-    Object.entries(values).forEach(([key, value]) => body.append(key, value));
+    Object.entries(values).forEach(([key, value]) => {
+      if (Array.isArray(value)) value.forEach((item) => body.append(`${key}[]`, item));
+      else body.append(key, value);
+    });
 
     let status = 0;
     let json = null;
@@ -37,6 +40,9 @@
     if (json.data && json.data.nonce) data.nonce = json.data.nonce;
     return json.data;
   }
+
+  // Also used by the scripts of the Schedule and Exclusions tabs.
+  window.syic = { data, t, post, format };
 
   // Decides how long to wait after each image. The load settings can change while a task is running.
   function createPacer(light = false) {
@@ -463,6 +469,7 @@
       if (!retryIds) {
         const values = { task };
         if (task === "convert" || task === "restore") values.year = $("year").value;
+        if (task === "convert") values.folder = $("folder").value;
         if (task === "test") values.sample = $("sample").value || 30;
         if (task === "test" && $("all").checked) values.all = 1;
         queue = await post("queue", values);

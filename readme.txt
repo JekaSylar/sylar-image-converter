@@ -2,11 +2,11 @@
 Contributors: sylar
 Requires at least: 6.5
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.6.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF on your own server, safely updates their links and can restore the originals. No external services.
+Converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF on your own server, right away or in the background on a schedule. Safely updates their links and can restore the originals. No external services.
 
 == Description ==
 
@@ -14,10 +14,13 @@ Converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF on your own s
 * Can recompress WebP and AVIF images. It is off by default, works only once per image and only if the saving is large enough (25% by default).
 * Converts new uploads: media library, post editors, featured images and the REST API.
 * Converts existing images one by one or in bulk, with progress, remaining time, pause and stop.
+* Converts images in the background on a schedule: folders, format, start date, working hours, image limit, server breaks, several tasks, journal and email results.
+* Checks the cron job of the hosting with a 24-hour history, and whether the site can continue the work on its own.
+* Finds images without year and month folders and can convert them separately.
 * Checks a random sample or all images and shows the savings without changing anything.
 * Breaks for the server can be changed next to the start button, even while images are being processed.
 * WebP and AVIF through GD or Imagick. Support is checked by creating real test images.
-* Format, quality and size can be chosen for each image. Any image can be excluded.
+* Format, quality and size can be chosen for each image. Any image can be excluded, and all exclusions are shown with previews in their own tab.
 * Keeps the original if the new files, including thumbnails, are not smaller.
 * Updates links in posts, custom fields, options, terms, users and comments, including serialized data and JSON.
 * Skips an image if any of its links cannot be changed safely.
@@ -29,6 +32,21 @@ Converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF on your own s
 Images are never sent to external services.
 
 Always make a full backup of the files and database before a bulk conversion.
+
+== Installation ==
+
+In the admin area:
+
+1. Download `sylar-image-converter.zip` from the latest release: https://github.com/JekaSylar/sylar-image-converter/releases/latest
+2. Without extracting it, upload it in Plugins → Add Plugin → Upload Plugin and activate the plugin.
+
+Or manually:
+
+1. Download the same file and extract it.
+2. Upload the `sylar-image-converter` folder to `wp-content/plugins/` with FTP or the file manager of the hosting.
+3. Activate the plugin on the Plugins screen.
+
+Then open Settings → WebP / AVIF.
 
 == Limitations ==
 
@@ -48,6 +66,16 @@ Always make a full backup of the files and database before a bulk conversion.
 * `sylar_image_converter_purge_cache` (action): page caches should be cleared.
 
 == Changelog ==
+
+= 1.6.0 =
+* New "Schedule" tab: background conversion by folder, with its own format, quality, source formats, start date, working hours, image limit, server breaks and optional email results. Tasks run one after another.
+* Works in short portions and continues after errors, time limits and server restarts. If the site cannot reach itself by its domain name, its IP address is tried. If that fails too, cron starts do the work in portions that suit the server.
+* A trial run with 10 images, pause, edit, retry and a journal of every working period and image.
+* Cron check: a 24-hour history of starts by the hosting and after visits, commands for the hosting, and advice. Tasks start even if a failed WordPress cron request blocks other events.
+* New "Exclusions" tab with previews, file paths, the reason and date, search, and adding images from the media library. Bulk actions in the media library.
+* Images without year and month folders are shown as "No folder" and can be selected, with their number, in manual conversion and in tasks.
+* Fixed: an image such as 1.jpg without a folder could be skipped because of another file whose name ends in the same way, for example image-1.jpg.
+* Fixed: for images without a folder and with short names, such as 20.jpg, the link search loaded far too many database rows.
 
 = 1.5.0 =
 * Recompression of WebP and AVIF images without changing the format. It is off by default.

@@ -33,9 +33,9 @@ class SYIC_References {
 	private $regex = '';
 
 	/**
-	 * SQL LIKE search terms.
+	 * SQL LIKE search terms: beginning of the path => exact terms.
 	 *
-	 * @var string[]
+	 * @var array[]
 	 */
 	private $terms = array();
 
@@ -80,9 +80,16 @@ class SYIC_References {
 
 			$dir  = dirname( $old );
 			$stem = (string) preg_replace( '~(?:-scaled|-rotated|-\d+x\d+)?\.[a-z0-9]+$~i', '', wp_basename( $old ) );
-			$find = '.' === $dir ? wp_basename( $this->uploads_path ) . '/' . $stem : $dir . '/' . $stem;
-			foreach ( self::forms( $find ) as $form ) {
-				$this->terms[ $form ] = $form;
+			$find = ( '.' === $dir ? wp_basename( $this->uploads_path ) : $dir ) . '/';
+
+			// The character after the name matters: without it, the search for 20.jpg in the uploads folder
+			// itself ("uploads/20") would also find every link to the folders 2020, 2021 and so on.
+			// The shorter term rules out most rows with one comparison. It has no hyphens at the end
+			// because the block editor stores two hyphens in a different way.
+			$exact = array_map( null, self::forms( $find . $stem . '.' ), self::forms( $find . $stem . '-' ) );
+			foreach ( self::forms( $find . rtrim( $stem, '-' ) ) as $index => $form ) {
+				$known                = isset( $this->terms[ $form ] ) ? $this->terms[ $form ] : array();
+				$this->terms[ $form ] = array_unique( array_merge( $known, $exact[ $index ] ) );
 			}
 		}
 
@@ -227,9 +234,11 @@ class SYIC_References {
 			$conditions = array();
 			$args       = array();
 			foreach ( $source['columns'] as $column ) {
-				foreach ( $this->terms as $term ) {
-					$conditions[] = "`{$column}` LIKE %s";
-					$args[]       = '%' . $wpdb->esc_like( $term ) . '%';
+				foreach ( $this->terms as $term => $exact ) {
+					$conditions[] = "(`{$column}` LIKE %s AND (" . implode( ' OR ', array_fill( 0, count( $exact ), "`{$column}` LIKE %s" ) ) . '))';
+					foreach ( array_merge( array( (string) $term ), $exact ) as $text ) {
+						$args[] = '%' . $wpdb->esc_like( $text ) . '%';
+					}
 				}
 			}
 
@@ -289,7 +298,7 @@ class SYIC_References {
 		// Objects are never created from stored data: only stdClass and arrays are allowed.
 		$data = @unserialize( trim( $value ), array( 'allowed_classes' => array( 'stdClass' ) ) ); // phpcs:ignore WordPress.PHP
 		if ( false === $data || serialize( $data ) !== trim( $value ) ) { // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
-			$this->unsafe = true;
+			$this->block_if_used( $value );
 			return $value;
 		}
 
@@ -297,13 +306,24 @@ class SYIC_References {
 
 		// Anything left after the replacement (for example in an array key) must block the conversion.
 		if ( ! $this->unsafe ) {
-			$this->replace_text( $new );
-			if ( $this->last_count > 0 ) {
-				$this->unsafe = true;
-			}
+			$this->block_if_used( $new );
 		}
 
 		return $new;
+	}
+
+	/**
+	 * Blocks the conversion if a value that cannot be changed has a real reference to the image.
+	 *
+	 * The name of another file can have the same ending: image-1.jpg is not a reference to 1.jpg.
+	 *
+	 * @param string $value Value.
+	 */
+	private function block_if_used( $value ) {
+		$this->replace_text( $value );
+		if ( $this->last_count > 0 ) {
+			$this->unsafe = true;
+		}
 	}
 
 	/**
@@ -331,8 +351,8 @@ class SYIC_References {
 			foreach ( get_object_vars( $data ) as $key => $item ) {
 				$data->$key = $this->replace_data( $item );
 			}
-		} elseif ( is_object( $data ) && preg_match( $this->regex, serialize( $data ) ) ) { // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
-			$this->unsafe = true;
+		} elseif ( is_object( $data ) ) {
+			$this->block_if_used( serialize( $data ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
 		}
 
 		return $data;

@@ -24,6 +24,8 @@ class SYIC_Hooks {
 		add_action( 'delete_attachment', array( __CLASS__, 'delete_attachment' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'redirect' ), 1 );
 		add_action( SYIC_Store::CRON, array( 'SYIC_Store', 'prune_log' ), 5, 0 );
+		add_action( SYIC_Store::CRON, array( 'SYIC_Jobs', 'purge' ), 6, 0 );
+		add_action( SYIC_Store::CRON, array( 'SYIC_Runner', 'purge' ), 7, 0 );
 		add_action( SYIC_Store::CRON, array( 'SYIC_Store', 'purge' ), 10, 0 );
 		add_action( 'syic_purge_page_cache', array( __CLASS__, 'purge_page_cache' ) );
 	}

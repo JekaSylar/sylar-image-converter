@@ -34,6 +34,11 @@ class SYIC_Store {
 	const LOG_LIMIT = 500;
 
 	/**
+	 * Why an image is excluded.
+	 */
+	const REASONS = array( 'manual', 'restore' );
+
+	/**
 	 * Activation: creates the redirect table and the daily task.
 	 */
 	public static function activate() {
@@ -49,6 +54,7 @@ class SYIC_Store {
 			KEY attachment_id (attachment_id)
 			) {$wpdb->get_charset_collate()};"
 		);
+		SYIC_Jobs::create_tables();
 
 		update_option( 'syic_version', SYIC_VERSION, true );
 		self::schedule();
@@ -60,6 +66,7 @@ class SYIC_Store {
 	public static function deactivate() {
 		wp_clear_scheduled_hook( self::CRON );
 		wp_clear_scheduled_hook( 'syic_purge_page_cache' );
+		wp_clear_scheduled_hook( SYIC_Runner::CRON );
 	}
 
 	/**
@@ -190,6 +197,30 @@ class SYIC_Store {
 		$record = get_post_meta( $id, self::RECORD, true );
 
 		return is_array( $record ) ? $record : array();
+	}
+
+	/**
+	 * Excludes an image from conversion. The reason of an earlier exclusion is kept.
+	 *
+	 * @param int    $id     Attachment ID.
+	 * @param string $reason One of REASONS.
+	 */
+	public static function exclude( $id, $reason ) {
+		if ( ! get_post_meta( $id, self::EXCLUDED, true ) ) {
+			update_post_meta( $id, self::EXCLUDED, $reason . ':' . time() );
+		}
+	}
+
+	/**
+	 * Reason and time of an exclusion. They were not saved before version 1.6.0.
+	 *
+	 * @param int $id Attachment ID.
+	 * @return array array( reason, time ), or an empty string and 0 if unknown.
+	 */
+	public static function exclusion( $id ) {
+		$parts = explode( ':', (string) get_post_meta( $id, self::EXCLUDED, true ) );
+
+		return isset( $parts[1] ) && in_array( $parts[0], self::REASONS, true ) ? array( $parts[0], (int) $parts[1] ) : array( '', 0 );
 	}
 
 	/**
@@ -481,7 +512,7 @@ class SYIC_Store {
 	 *
 	 * @param int    $id      Attachment ID.
 	 * @param string $message Message.
-	 * @param string $task    convert, test, restore, upload or delete.
+	 * @param string $task    convert, schedule, test, restore, upload or delete.
 	 */
 	public static function log( $id, $message, $task = '' ) {
 		$message = wp_strip_all_tags( $message );

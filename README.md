@@ -1,12 +1,26 @@
 # Sylar Image Converter – WebP & AVIF for WordPress
 
-A WordPress plugin that converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF **on your own server**, safely updates their links across the site and can restore the originals.
+A WordPress plugin that converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF **on your own server**, right away or **in the background on a schedule**. It safely updates their links across the site and can restore the originals.
 
 No API keys, accounts, quotas or external services: your images never leave your server.
 
 ![WordPress 6.5+](https://img.shields.io/badge/WordPress-6.5%2B-21759b)
 ![PHP 7.4+](https://img.shields.io/badge/PHP-7.4%2B-777bb4)
 ![License: GPL v2 or later](https://img.shields.io/badge/License-GPL%20v2%20or%20later-blue)
+
+## What's new in 1.6.0
+
+- **Conversion on a schedule.** Choose the folders, format, start date and working hours, for example every night from 01:00 to 06:00. You can close the browser and turn off your computer. [How it works](#conversion-on-a-schedule)
+- **Cron check.** A 24-hour history shows whether the cron job of your hosting really works, also at night. The plugin gives advice and ready-made commands for your site.
+- **Exclusions with previews.** All the images that must not be converted are in one tab, with search. Add them from the media library and remove them from the list without deleting the files.
+- **Images without folders.** Images that are directly in the uploads folder, without year and month folders, can be selected separately as **No folder**.
+
+Fixed:
+
+- An image without a folder, such as `1.jpg`, could be skipped because of another file whose name ends in the same way, such as `image-1.jpg`.
+- For images without a folder and with short names, such as `20.jpg`, the link search loaded far too many database rows.
+
+The full list of changes is in [readme.txt](readme.txt).
 
 ## Why this plugin
 
@@ -19,11 +33,19 @@ Many converters create a WebP or AVIF copy next to every image, so the uploads f
 - Converts JPEG, PNG, GIF and BMP images to WebP or AVIF, WebP to AVIF, and AVIF to WebP.
 - Can recompress WebP and AVIF images that are too large, without repeatedly reducing their quality.
 - Converts new uploads automatically: media library, post editors, featured images and the REST API.
-- Converts existing images one by one, selected in the media library, by upload year or all at once.
+- Converts existing images one by one, selected in the media library, by upload year, by folder or all at once. Images without year and month folders are included and can be converted separately.
 - Shows progress, percentage and remaining time, with pause, stop and a retry button for failed images.
 - Stops safely: the current image is finished, everything already converted stays converted, and you can continue later.
-- Lets you set the format, quality and maximum size, also for a single image. Any image can be excluded.
+- Lets you set the format, quality and maximum size, also for a single image. Any image can be excluded, and the **Exclusions** tab shows all of them with previews.
 - Keeps the original if the new files, including thumbnails, are not smaller.
+
+### Schedule
+
+- Works in the background during the hours you choose and continues next time until all the images of the task are processed.
+- Each task has its own folders, formats, quality, start date, image limit and server breaks. Several tasks run one after another.
+- Offers a trial run with 10 images, a manual start, pause, editing and a retry button for failed images.
+- Keeps a journal of every working period and image, and can email the results.
+- Continues after errors, time limits and server restarts. An image that repeatedly stops PHP is skipped.
 
 ### Savings check
 
@@ -42,6 +64,8 @@ Many converters create a WebP or AVIF copy next to every image, so the uploads f
 
 ### Works on different hosting
 
+- Splits scheduled work into short portions and adapts if the site cannot send requests to itself.
+- Checks whether the cron job of the hosting works and explains what to change.
 - Creates and opens real test images to find out what GD and Imagick can do on your server, and tells you what to choose.
 - Lets you set how many images to process before a break, the break length and the delay after each image. You can change them while a task is running.
 - Waits longer automatically after a slow response or a failed request.
@@ -58,28 +82,43 @@ The interface is available in English and Ukrainian.
 
 ## Installation
 
-1. Download `sylar-image-converter.zip` from the [latest release](https://github.com/JekaSylar/sylar-image-converter/releases/latest). Do not extract it.
-2. In the WordPress admin area, open **Plugins → Add Plugin → Upload Plugin**.
+Download `sylar-image-converter.zip` from the [latest release](https://github.com/JekaSylar/sylar-image-converter/releases/latest) and choose one of the two ways.
+
+### In the WordPress admin area
+
+1. Do not extract the ZIP file.
+2. Open **Plugins → Add Plugin → Upload Plugin**.
 3. Choose the ZIP file, click **Install Now** and then **Activate Plugin**.
 4. Open **Settings → WebP / AVIF**.
 
+### Manually
+
+Use this way if the hosting does not allow ZIP uploads in the admin area.
+
+1. Extract the ZIP file. You will get the `sylar-image-converter` folder.
+2. Upload this folder to `wp-content/plugins/` with FTP or the file manager of the hosting. The main file must be here: `wp-content/plugins/sylar-image-converter/sylar-image-converter.php`.
+3. On the **Plugins** screen, activate **Sylar Image Converter – WebP & AVIF**.
+4. Open **Settings → WebP / AVIF**.
+
 > [!TIP]
-> Use the ZIP file from a release, not **Code → Download ZIP**. The folder in that archive has a different name, so WordPress would install a second copy of the plugin instead of updating it.
+> Use `sylar-image-converter.zip` from a release, not **Code → Download ZIP** or **Source code**. The folder in those archives has a different name, so WordPress would treat it as a separate plugin instead of an update.
 
 > [!NOTE]
 > New uploads are converted automatically as soon as the plugin is active. You can turn this off in the **Settings** tab.
 
 ## Updating
 
-1. Wait until the current conversion or restore is finished, or stop it.
+1. Wait until the current conversion or restore is finished, or stop it. Pause the scheduled tasks and wait until the current image is finished.
 2. Download `sylar-image-converter.zip` from the [latest release](https://github.com/JekaSylar/sylar-image-converter/releases/latest).
-3. Upload it in **Plugins → Add Plugin → Upload Plugin**, as for a new installation.
-4. Click **Replace current with uploaded**.
+3. Update the plugin in one of these ways:
+   - **In the admin area:** upload the ZIP file in **Plugins → Add Plugin → Upload Plugin** and click **Replace current with uploaded**.
+   - **Manually:** extract the ZIP file and replace the `wp-content/plugins/sylar-image-converter` folder with the new one, using FTP or the file manager of the hosting.
+4. Open **Settings → WebP / AVIF** and continue the paused tasks.
 
-You do not need FTP, and you do not need to deactivate or delete the plugin. Your settings, backups and conversion records are kept.
+You do not need to deactivate the plugin. Your settings, scheduled tasks, backups and conversion records are kept. Do not click **Delete** on the **Plugins** screen to update the plugin: this removes its settings and scheduled tasks.
 
 > [!WARNING]
-> An update replaces the whole plugin folder, including any files you have added or changed there. If that folder is a Git working copy, update it with `git pull` instead: the ZIP file would delete the `.git` folder.
+> An update replaces the whole plugin folder, including any files you have added or changed there. If that folder is a Git working copy, update it with `git pull` instead: otherwise, the `.git` folder would be deleted.
 
 ## Quick start
 
@@ -90,12 +129,31 @@ You do not need FTP, and you do not need to deactivate or delete the plugin. You
 2. In the **Conversion** tab, set the server breaks.
 3. Click **Check without changes** to see how much space you can save.
 4. Convert the images of one year first, check the site, and then convert the rest.
-5. Keep the tab open until the task is finished.
+5. Keep the tab open until the task is finished, or use the **Schedule** tab to convert in the background.
 
 To undo the conversion, open the **Restore and backups** tab before the backups expire.
 
 > [!WARNING]
 > Originals cannot be restored after their backups have been deleted, or if you chose to delete them immediately.
+
+## Conversion on a schedule
+
+In the **Schedule** tab, choose all images or only some folders, the format, quality and source formats, the start date, the working hours (they can pass midnight), an image limit and the server breaks. You can also get the results by email. Several tasks run one after another. When the working hours are over, the current image is finished, and the task continues next time.
+
+1. Open **Cron check**, click **Check now** and follow the advice.
+2. Create a task and click **Try with 10 images now**. This is a real conversion, so check the site afterwards.
+3. The next morning, open the **Journal** of the task: it shows every working period and the result for each image.
+
+### How it works on different hosting
+
+The work is done in portions of up to 50 seconds. After each portion, the site sends a request to itself to start the next one. Cron starts the work and continues it if this chain stops. A cron job of the hosting every 5 minutes is best, but every 30 minutes is also enough if the chain works.
+
+- If the site cannot open its own address, `admin-ajax.php` and the IP address of the server are tried.
+- If none of them works, each cron start works for longer: first for about 2 minutes, and then for up to 20 minutes if the server allows it. If the server stops PHP, the time becomes shorter.
+- After an interruption, the image is tried again. An image that stops PHP twice is skipped, and the task is paused after five interruptions in a row.
+
+> [!NOTE]
+> WordPress also starts cron after site visits. If the site cannot open its own address, each failed attempt blocks WordPress events for a minute. The tasks of this plugin still work. For the other events, turn on `DISABLE_WP_CRON`, but only after the cron job of the hosting appears in the history.
 
 ## Source formats
 
@@ -186,7 +244,7 @@ These values are used as SQL identifiers and conditions, so never take them from
 
 ## Uninstalling
 
-When you delete the plugin, its settings, error log and scheduled tasks are removed. Images, backups, conversion records and redirect data are kept, so the originals that still have backups can be restored after you install the plugin again. Redirects and the automatic deletion of expired backups work only while the plugin is active.
+When you delete the plugin on the **Plugins** screen, its settings, error log, cron history and scheduled tasks with their journals are removed. Images, backups, conversion records and redirect data are kept, so the originals that still have backups can be restored after you install the plugin again. Redirects and the automatic deletion of expired backups work only while the plugin is active.
 
 ## License
 

@@ -36,8 +36,11 @@ class SYIC_Admin {
 		add_filter( 'manage_media_columns', array( __CLASS__, 'column' ) );
 		add_action( 'manage_media_custom_column', array( __CLASS__, 'column_content' ), 10, 2 );
 		add_filter( 'bulk_actions-upload', array( __CLASS__, 'bulk_actions' ) );
+		add_filter( 'handle_bulk_actions-upload', array( __CLASS__, 'handle_bulk_action' ), 10, 3 );
+		add_filter( 'removable_query_args', array( __CLASS__, 'removable_args' ) );
+		add_action( 'admin_notices', array( __CLASS__, 'excluded_notice' ) );
 
-		foreach ( array( 'image', 'queue', 'process', 'report', 'stats', 'save_load', 'server_test', 'delete_backups', 'allow_excluded', 'clear_log' ) as $action ) {
+		foreach ( array( 'image', 'queue', 'process', 'report', 'stats', 'save_load', 'server_test', 'delete_backups', 'allow_excluded', 'exclude', 'clear_log', 'job_save', 'job_count', 'job_action', 'schedule', 'cron_check' ) as $action ) {
 			add_action( 'wp_ajax_syic_' . $action, array( __CLASS__, 'ajax_' . $action ) );
 		}
 	}
@@ -72,6 +75,7 @@ class SYIC_Admin {
 			SYIC_Store::activate();
 		} else {
 			SYIC_Store::schedule();
+			SYIC_Runner::schedule();
 		}
 	}
 
@@ -125,6 +129,17 @@ class SYIC_Admin {
 		if ( 'settings_page_' . self::PAGE === $hook || 'upload.php' === $hook || ( $screen && 'attachment' === $screen->id ) ) {
 			self::assets();
 		}
+		if ( 'settings_page_' . self::PAGE !== $hook ) {
+			return;
+		}
+
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		if ( in_array( $tab, array( 'schedule', 'excluded' ), true ) ) {
+			wp_enqueue_script( 'syic-' . $tab, SYIC_URL . 'assets/' . $tab . '.js', array( 'syic-admin' ), SYIC_VERSION, true );
+		}
+		if ( 'excluded' === $tab ) {
+			wp_enqueue_media();
+		}
 	}
 
 	/**
@@ -177,9 +192,24 @@ class SYIC_Admin {
 					'pause'           => __( 'Pause', 'sylar-image-converter' ),
 					'resume'          => __( 'Continue', 'sylar-image-converter' ),
 					'stop'            => __( 'Stop', 'sylar-image-converter' ),
+					'confirmJob'      => __( 'Save the task? It will convert images without further questions and replace their links. Make a full backup of the site files and database first.', 'sylar-image-converter' ),
+					'confirmJobEdit'  => __( 'Save the changes? The task will use them for all the remaining images.', 'sylar-image-converter' ),
+					'confirmRun'      => __( 'Start now and work until all images are processed? The start date and working hours will be ignored. You can pause the task at any time.', 'sylar-image-converter' ),
+					/* translators: %1$s: number of images. */
+					'confirmTrial'    => __( 'Convert %1$s images now? These are real changes: the files and links will be replaced.', 'sylar-image-converter' ),
+					'confirmCancel'   => __( 'Cancel this task? Everything already converted stays converted. A cancelled task cannot be started again.', 'sylar-image-converter' ),
+					'confirmRemove'   => __( 'Delete this task and its journal? The images will not change.', 'sylar-image-converter' ),
+					'counting'        => __( 'Counting the images…', 'sylar-image-converter' ),
+					'copied'          => __( 'Copied', 'sylar-image-converter' ),
+					'checking'        => __( 'Checking… This can take up to half a minute.', 'sylar-image-converter' ),
+					'chooseTitle'     => __( 'Choose images that must not be converted', 'sylar-image-converter' ),
+					'chooseButton'    => __( 'Exclude from conversion', 'sylar-image-converter' ),
+					'confirmInclude'  => __( 'Remove the selected images from the list? Their files are not deleted, but they can be converted again.', 'sylar-image-converter' ),
+					'selected'        => __( 'Selected: %1$s', 'sylar-image-converter' ),
 					'tooMany'         => __( 'Stopped after several failed requests in a row. Check the server and start again.', 'sylar-image-converter' ),
 				),
 				'noCopy'  => 0 === SYIC_Settings::backup_days(),
+				'trial'   => SYIC_Jobs::TRIAL,
 				'load'    => SYIC_Settings::load(),
 				'units'   => self::units(),
 			)
@@ -268,9 +298,81 @@ class SYIC_Admin {
 		if ( current_user_can( 'edit_others_posts' ) ) {
 			$actions['syic_convert'] = __( 'Convert to WebP / AVIF', 'sylar-image-converter' );
 			$actions['syic_restore'] = __( 'Restore originals', 'sylar-image-converter' );
+			$actions['syic_exclude'] = __( 'Exclude from conversion', 'sylar-image-converter' );
+			$actions['syic_include'] = __( 'Allow conversion', 'sylar-image-converter' );
 		}
 
 		return $actions;
+	}
+
+	/**
+	 * Excludes the selected images or allows their conversion.
+	 *
+	 * @param string $url    Where to return.
+	 * @param string $action Action.
+	 * @param int[]  $ids    Attachment IDs.
+	 * @return string
+	 */
+	public static function handle_bulk_action( $url, $action, $ids ) {
+		if ( ! in_array( $action, array( 'syic_exclude', 'syic_include' ), true ) ) {
+			return $url;
+		}
+
+		return add_query_arg( 'syic_changed', self::set_excluded( (array) $ids, 'syic_exclude' === $action ), remove_query_arg( 'syic_changed', $url ) );
+	}
+
+	/**
+	 * Excludes images or allows their conversion.
+	 *
+	 * @param int[] $ids     Attachment IDs.
+	 * @param bool  $exclude Exclude or allow.
+	 * @return int Number of images with the new state.
+	 */
+	private static function set_excluded( $ids, $exclude ) {
+		$changed = 0;
+		foreach ( array_unique( array_map( 'absint', $ids ) ) as $id ) {
+			if ( ! $id || 'attachment' !== get_post_type( $id ) || ! self::can_convert( $id ) || ( $exclude && ! in_array( get_post_mime_type( $id ), SYIC_Settings::SOURCES, true ) ) ) {
+				continue;
+			}
+			if ( $exclude ) {
+				SYIC_Store::exclude( $id, 'manual' );
+			} else {
+				delete_post_meta( $id, SYIC_Store::EXCLUDED );
+			}
+			++$changed;
+		}
+
+		return $changed;
+	}
+
+	/**
+	 * Removes the result of a bulk action from the address bar.
+	 *
+	 * @param string[] $args Query arguments.
+	 * @return string[]
+	 */
+	public static function removable_args( $args ) {
+		$args[] = 'syic_changed';
+
+		return $args;
+	}
+
+	/**
+	 * Shows the result of a bulk action in the media library.
+	 */
+	public static function excluded_notice() {
+		$screen = get_current_screen();
+		if ( ! $screen || 'upload' !== $screen->id || ! isset( $_GET['syic_changed'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			return;
+		}
+
+		echo '<div class="notice notice-success is-dismissible"><p>';
+		/* translators: %d: number of images. */
+		echo esc_html( sprintf( __( 'Images changed: %d', 'sylar-image-converter' ), absint( $_GET['syic_changed'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		if ( current_user_can( 'manage_options' ) ) {
+			echo ' <a href="' . esc_url( self::url( 'excluded' ) ) . '">' . esc_html__( 'Open the list of exclusions', 'sylar-image-converter' ) . '</a>';
+		}
+		echo '</p></div>';
 	}
 
 	/**
@@ -435,7 +537,7 @@ class SYIC_Admin {
 				$result = SYIC_Converter::restore( $id );
 				break;
 			case 'exclude':
-				update_post_meta( $id, SYIC_Store::EXCLUDED, 1 );
+				SYIC_Store::exclude( $id, 'manual' );
 				$result = array( 'message' => '' );
 				break;
 			case 'include':
@@ -455,6 +557,7 @@ class SYIC_Admin {
 		wp_send_json_success(
 			array(
 				'html'    => self::panel( $id, $message, $error ),
+				'message' => $message,
 				'error'   => $error,
 				'nonce'   => wp_create_nonce( self::NONCE ),
 				'changed' => ! $error && in_array( $result['status'] ?? '', array( 'converted', 'restored' ), true ),
@@ -501,7 +604,7 @@ class SYIC_Admin {
 		} elseif ( 'delete' === $task ) {
 			$ids = self::restore_queue( 0, array( 'backup' ) );
 		} else {
-			$ids = self::queue( $year );
+			$ids = SYIC_Queue::ids( $year, isset( $_POST['folder'] ) ? sanitize_text_field( wp_unslash( $_POST['folder'] ) ) : '' );
 		}
 		$total = count( $ids );
 
@@ -538,53 +641,6 @@ class SYIC_Admin {
 		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT p.ID FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} st ON st.post_id = p.ID AND st.meta_key = %s WHERE p.post_type = 'attachment' AND st.meta_value IN ({$marks}){$date} ORDER BY st.meta_value = 'restoring' DESC, p.ID DESC", array_merge( array( SYIC_Store::STATE ), $states ) ) );
 
 		return array_map( 'intval', $ids );
-	}
-
-	/**
-	 * Images waiting for conversion, including interrupted conversions.
-	 *
-	 * Already processed images are included if they have no backup and would get another format.
-	 *
-	 * @param int $year Upload year or 0 for all.
-	 * @return int[]
-	 */
-	public static function queue( $year = 0 ) {
-		global $wpdb;
-
-		$date = $year ? $wpdb->prepare( ' AND YEAR(p.post_date) = %d', $year ) : '';
-		$ids  = array();
-		$mime = SYIC_Settings::mimes();
-		// phpcs:disable WordPress.DB
-		if ( $mime ) {
-			$marks = implode( ',', array_fill( 0, count( $mime ), '%s' ) );
-			$rows  = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT p.ID, p.post_mime_type, s.meta_value AS syic_skip FROM {$wpdb->posts} p
-					LEFT JOIN {$wpdb->postmeta} st ON st.post_id = p.ID AND st.meta_key = %s
-					LEFT JOIN {$wpdb->postmeta} ex ON ex.post_id = p.ID AND ex.meta_key = %s
-					LEFT JOIN {$wpdb->postmeta} s ON s.post_id = p.ID AND s.meta_key = %s
-					WHERE p.post_type = 'attachment' AND p.post_mime_type IN ({$marks}) AND (st.meta_id IS NULL OR (st.meta_value = 'final' AND p.post_mime_type <> %s)) AND ex.meta_id IS NULL{$date}
-					ORDER BY p.ID DESC",
-					array_merge( array( SYIC_Store::STATE, SYIC_Store::EXCLUDED, SYIC_Store::SKIP ), $mime, array( 'image/' . SYIC_Settings::get( 'format' ) ) )
-				)
-			);
-
-			$signatures = array();
-			foreach ( $mime as $type ) {
-				$signatures[ $type ] = SYIC_Converter::signature( SYIC_Settings::conversion(), $type );
-			}
-			foreach ( $rows as $row ) {
-				$skip = $row->syic_skip ? maybe_unserialize( $row->syic_skip ) : null;
-				if ( ! is_array( $skip ) || $skip['sig'] !== $signatures[ $row->post_mime_type ] ) {
-					$ids[] = (int) $row->ID;
-				}
-			}
-		}
-
-		$interrupted = $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = 'processing'", SYIC_Store::STATE ) );
-		// phpcs:enable
-
-		return array_values( array_unique( array_merge( array_map( 'intval', $interrupted ), $ids ) ) );
 	}
 
 	/**
@@ -695,7 +751,7 @@ class SYIC_Admin {
 		// phpcs:enable
 
 		$stats = array(
-			'waiting'   => number_format_i18n( count( self::queue() ) ),
+			'waiting'   => number_format_i18n( count( SYIC_Queue::ids() ) ),
 			'converted' => number_format_i18n( $done ? (int) $done->images : 0 ),
 			'saved'     => $done && $done->bytes > 0 ? size_format( (int) $done->bytes, 1 ) : '0',
 			'excluded'  => number_format_i18n( (int) $excluded ),
@@ -764,6 +820,145 @@ class SYIC_Admin {
 		self::check_admin();
 		delete_post_meta_by_key( SYIC_Store::EXCLUDED );
 		wp_send_json_success();
+	}
+
+	/**
+	 * AJAX: excludes images or removes them from the exclusions.
+	 */
+	public static function ajax_exclude() {
+		self::check_admin();
+
+		$ids     = isset( $_POST['ids'] ) ? wp_parse_id_list( sanitize_text_field( wp_unslash( $_POST['ids'] ) ) ) : array(); // phpcs:ignore WordPress.Security.NonceVerification
+		$exclude = ! empty( $_POST['exclude'] ); // phpcs:ignore WordPress.Security.NonceVerification
+		$changed = self::set_excluded( $ids, $exclude );
+		$message = '';
+		if ( $exclude && $changed < count( $ids ) ) {
+			/* translators: 1: number of added images, 2: number of other images. */
+			$message = sprintf( __( 'Added: %1$d. Not added, because images of this type are never converted: %2$d.', 'sylar-image-converter' ), $changed, count( $ids ) - $changed );
+		}
+
+		wp_send_json_success( array( 'message' => $message ) );
+	}
+
+	/**
+	 * Task ID of a request. The nonce is checked by the caller.
+	 *
+	 * @return int
+	 */
+	private static function request_job() {
+		return isset( $_POST['job'] ) ? absint( $_POST['job'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification
+	}
+
+	/**
+	 * Checked task options from the request. The nonce is checked by the caller.
+	 *
+	 * @return array
+	 */
+	private static function request_job_options() {
+		$options = SYIC_Jobs::sanitize( wp_unslash( $_POST ) ); // phpcs:ignore WordPress.Security -- Every value is checked in sanitize().
+		if ( is_wp_error( $options ) ) {
+			wp_send_json_error( array( 'message' => $options->get_error_message() ) );
+		}
+
+		return $options;
+	}
+
+	/**
+	 * AJAX: creates or changes a scheduled task.
+	 */
+	public static function ajax_job_save() {
+		self::check_admin();
+
+		$id    = self::request_job();
+		$saved = SYIC_Jobs::save( self::request_job_options(), $id );
+		if ( ! $saved ) {
+			wp_send_json_error( array( 'message' => $id ? __( 'This task can no longer be changed.', 'sylar-image-converter' ) : __( 'The task could not be saved in the database.', 'sylar-image-converter' ) ) );
+		}
+		SYIC_Runner::schedule();
+
+		wp_send_json_success( array( 'url' => self::url( 'schedule' ) . '#syic-tasks' ) );
+	}
+
+	/**
+	 * AJAX: number of images for the options of a task.
+	 */
+	public static function ajax_job_count() {
+		self::check_admin();
+
+		$options = self::request_job_options();
+		$found   = SYIC_Jobs::images( array_merge( $options, array( 'folders' => array() ) ) );
+		$window  = SYIC_Jobs::window( $options, time() );
+		$total   = $options['folders'] ? count( array_intersect( $found, $options['folders'] ) ) : count( $found );
+		$text    = sprintf(
+			/* translators: 1: number of images, 2: date and time. */
+			__( 'Images to convert: %1$s. Start according to the schedule: %2$s.', 'sylar-image-converter' ),
+			number_format_i18n( $total ),
+			$window[0] <= time() ? __( 'now', 'sylar-image-converter' ) : SYIC_Page_Schedule::date( $window[0] )
+		);
+
+		wp_send_json_success(
+			array(
+				'text'    => html_entity_decode( $text, ENT_QUOTES, 'UTF-8' ),
+				'folders' => (object) array_count_values( $found ),
+				'nonce'   => wp_create_nonce( self::NONCE ),
+			)
+		);
+	}
+
+	/**
+	 * AJAX: an action for a scheduled task.
+	 */
+	public static function ajax_job_action() {
+		self::check_admin();
+
+		$task = isset( $_POST['task'] ) ? sanitize_key( $_POST['task'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		if ( ! SYIC_Jobs::act( self::request_job(), $task ) ) {
+			wp_send_json_error( array( 'message' => __( 'This is no longer possible: the state of the task has changed.', 'sylar-image-converter' ) ) );
+		}
+
+		$result = '';
+		if ( in_array( $task, array( 'run', 'trial' ), true ) ) {
+			$result = SYIC_Runner::start();
+		} else {
+			SYIC_Runner::schedule();
+		}
+
+		wp_send_json_success(
+			array_merge(
+				self::schedule_data(),
+				array( 'message' => 'cron' === $result ? __( 'The site cannot start the work on its own, so it will begin with the next cron start.', 'sylar-image-converter' ) : '' )
+			)
+		);
+	}
+
+	/**
+	 * AJAX: current state of the Schedule tab.
+	 */
+	public static function ajax_schedule() {
+		self::check_admin();
+		wp_send_json_success( self::schedule_data() );
+	}
+
+	/**
+	 * AJAX: checks whether the site can start the next portion on its own.
+	 */
+	public static function ajax_cron_check() {
+		self::check_admin();
+		$result = SYIC_Runner::check();
+		wp_send_json_success( array_merge( self::schedule_data(), array( 'result' => SYIC_Page_Schedule::check_result( $result ) ) ) );
+	}
+
+	/**
+	 * Parts of the Schedule tab that change by themselves.
+	 *
+	 * @return array
+	 */
+	private static function schedule_data() {
+		return array(
+			'jobs'  => SYIC_Page_Schedule::jobs_html(),
+			'cron'  => SYIC_Page_Schedule::cron_html(),
+			'nonce' => wp_create_nonce( self::NONCE ),
+		);
 	}
 
 	/**
