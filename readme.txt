@@ -2,7 +2,7 @@
 Contributors: sylar
 Requires at least: 6.5
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.8.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -64,8 +64,19 @@ Then open Settings → WebP / AVIF.
 * `sylar_image_converter_conflicts` (filter): other active converters that pause this plugin.
 * `sylar_image_converter_changed` (action): links to an image have changed. Use it to clear theme caches.
 * `sylar_image_converter_purge_cache` (action): page caches should be cleared.
+* `sylar_image_converter_archive_part_bytes` (filter): largest part of the backup archive in bytes, at most 1 GB.
 
 == Changelog ==
+
+= 1.8.0 =
+* Latin file names: when an image is converted, Cyrillic letters and spaces in its name are replaced, for example фото-бібліотеки.jpg becomes foto-biblioteky.webp. Old links keep working through the redirects, and a restore returns every link exactly as it was written.
+* Photo metadata (EXIF, GPS position, camera and author data) is removed from the new files with Imagick too. The colour profile is kept.
+* A new number of days for backups can also be applied to the existing backups, counting from the day of their conversion.
+* The "Restore and backups" tab shows how much disk space the backups take.
+* Restore by task: the card of a scheduled task links to the restore of only the images that this task converted.
+* An optional email when cron stops and the scheduled conversion or the deletion of backups is more than 6 hours late, and another one when it works again.
+* Download the backups: a ZIP archive of all the originals that still have a backup, made in short steps and split into parts of up to 1 GB.
+* New filter sylar_image_converter_archive_part_bytes for a smaller archive part.
 
 = 1.7.0 =
 * Expired backups are deleted in the background in small portions at each cron start, with optional working hours and a portion size. The "Restore and backups" tab shows the number of expired backups, the next start and the result of the last start, and can delete one portion right away.

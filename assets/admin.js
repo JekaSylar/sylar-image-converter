@@ -469,6 +469,7 @@
       if (!retryIds) {
         const values = { task };
         if (task === "convert" || task === "restore") values.year = $("year").value;
+        if (task === "restore" && $("job")) values.job = $("job").value;
         if (task === "convert") values.folder = $("folder").value;
         if (task === "test") values.sample = $("sample").value || 30;
         if (task === "test" && $("all").checked) values.all = 1;

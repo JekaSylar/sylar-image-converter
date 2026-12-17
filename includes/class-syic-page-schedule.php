@@ -162,6 +162,17 @@ class SYIC_Page_Schedule {
 				<a class="button" href="<?php echo esc_url( SYIC_Admin::url( 'schedule' ) . '&edit=' . $job->id ); ?>"><?php esc_html_e( 'Edit', 'sylar-image-converter' ); ?></a>
 				<?php endif; ?>
 				<a class="button" href="<?php echo esc_url( SYIC_Admin::url( 'schedule' ) . '&job=' . $job->id ); ?>"><?php esc_html_e( 'Journal', 'sylar-image-converter' ); ?></a>
+				<?php
+				$restorable = $counts['converted'] ? count( SYIC_Jobs::restorable( $job->id ) ) : 0;
+				if ( $restorable ) :
+					?>
+				<a class="button" href="<?php echo esc_url( SYIC_Admin::url( 'backups' ) . '&job=' . $job->id ); ?>">
+					<?php
+					/* translators: %s: number of images. */
+					echo esc_html( sprintf( __( 'Restore the originals (%s)', 'sylar-image-converter' ), number_format_i18n( $restorable ) ) );
+					?>
+				</a>
+				<?php endif; ?>
 				<button type="button" class="button button-link-delete" data-job-action="<?php echo esc_attr( $last[0] ); ?>"><?php echo esc_html( $last[1] ); ?></button>
 			</p>
 		</div>

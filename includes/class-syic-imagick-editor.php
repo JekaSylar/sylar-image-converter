@@ -40,4 +40,28 @@ class SYIC_Imagick_Editor extends WP_Image_Editor_Imagick {
 
 		return true;
 	}
+
+	/**
+	 * Removes EXIF, GPS, IPTC, XMP and other metadata. Colour profiles stay: without them colours can change.
+	 *
+	 * WordPress itself keeps EXIF, IPTC and XMP, and the GPS position is part of EXIF.
+	 *
+	 * @return true|WP_Error
+	 */
+	public function syic_strip_meta() {
+		try {
+			foreach ( array_keys( $this->image->getImageProfiles( '*', true ) ) as $name ) {
+				if ( ! in_array( strtolower( $name ), array( 'icc', 'icm' ), true ) ) {
+					$this->image->removeImageProfile( $name );
+				}
+			}
+			foreach ( $this->image->getImageProperties( 'exif:*' ) as $name => $value ) {
+				$this->image->deleteImageProperty( $name );
+			}
+		} catch ( Exception $error ) {
+			return new WP_Error( 'image_strip_meta_error', $error->getMessage() );
+		}
+
+		return true;
+	}
 }

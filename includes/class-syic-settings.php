@@ -76,6 +76,10 @@ class SYIC_Settings {
 			'delete_originals' => 0,
 			'backup_days'      => 14,
 			'redirects'        => 1,
+			'latin_names'      => 1,
+			'strip_meta'       => 1,
+			'cron_alert'       => 0,
+			'alert_email'      => '',
 			'extra_domains'    => '',
 			'batch_size'       => 30,
 			'batch_pause'      => 60,
@@ -133,7 +137,7 @@ class SYIC_Settings {
 		$input = is_array( $input ) ? $input : array();
 		$clean = self::defaults();
 
-		foreach ( array_merge( array( 'auto', 'redirects', 'delete_originals', 'recompress' ), array_keys( self::SOURCES ) ) as $key ) {
+		foreach ( array_merge( array( 'auto', 'redirects', 'delete_originals', 'recompress', 'latin_names', 'strip_meta', 'cron_alert' ), array_keys( self::SOURCES ) ) as $key ) {
 			$clean[ $key ] = empty( $input[ $key ] ) ? 0 : 1;
 		}
 
@@ -168,6 +172,12 @@ class SYIC_Settings {
 			}
 		}
 		$clean['extra_domains'] = implode( "\n", array_unique( $domains ) );
+		$clean['alert_email']   = isset( $input['alert_email'] ) ? sanitize_email( (string) $input['alert_email'] ) : '';
+
+		// Not a setting: a one-time action of the settings form.
+		if ( ! empty( $input['apply_backup_days'] ) && ! $clean['delete_originals'] ) {
+			SYIC_Store::apply_backup_days( $clean['backup_days'] );
+		}
 
 		if ( ! SYIC_Encoder::supports( $clean['format'], $clean['engine'] ) && function_exists( 'add_settings_error' ) ) {
 			add_settings_error(

@@ -880,6 +880,19 @@ class SYIC_Jobs {
 	}
 
 	/**
+	 * Images converted by a task that still have a backup, including interrupted restores.
+	 *
+	 * @param int $job_id Task ID.
+	 * @return int[]
+	 */
+	public static function restorable( $job_id ) {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB
+		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( 'SELECT i.attachment_id FROM ' . self::table( 'job_items' ) . " i INNER JOIN {$wpdb->postmeta} st ON st.post_id = i.attachment_id AND st.meta_key = %s WHERE i.job_id = %d AND i.status = 'converted' AND st.meta_value IN ('backup','restoring') ORDER BY st.meta_value = 'restoring' DESC, i.attachment_id DESC", SYIC_Store::STATE, $job_id ) ) );
+	}
+
+	/**
 	 * Daily task: deletes old finished tasks.
 	 */
 	public static function purge() {

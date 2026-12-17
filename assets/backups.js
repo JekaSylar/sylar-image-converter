@@ -41,3 +41,70 @@
     if (target) act(target.dataset.cleanerOp);
   });
 })();
+
+(function () {
+  "use strict";
+
+  const root = document.querySelector("[data-archive]");
+  if (!root || !window.syic) return;
+
+  const { post, t, format } = window.syic;
+  const status = root.querySelector("[data-archive-status]");
+  const message = root.querySelector("[data-archive-message]");
+  let working = false;
+  let stopped = false;
+
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function show(result, busy) {
+    status.innerHTML = result.html; // Escaped on the server.
+    root.querySelectorAll("[data-archive-op]").forEach((button) => {
+      if (button.dataset.archiveOp === "stop") button.hidden = !busy;
+      else button.disabled = busy;
+    });
+  }
+
+  async function act(op) {
+    if (op === "stop") {
+      stopped = true;
+      return;
+    }
+    if (op === "delete" && !window.confirm(t.confirmArchiveDelete)) return;
+
+    working = true;
+    stopped = false;
+    message.classList.remove("syic-error");
+    message.textContent = t.working;
+    try {
+      let result = await post("archive", { op });
+      show(result, result.status === "working");
+      while (result.status === "working" && !stopped) {
+        message.textContent = format(t.archiveProgress, result.done, result.total);
+        await wait(1000); // A short break for the server between the steps.
+        result = await post("archive", { op: "step" });
+        show(result, result.status === "working" && !stopped);
+      }
+      show(result, false);
+      message.textContent = result.status === "done" ? t.done : result.status === "working" ? t.stopped : "";
+    } catch (error) {
+      message.textContent = error.message;
+      message.classList.add("syic-error");
+      root.querySelectorAll("[data-archive-op]").forEach((button) => {
+        if (button.dataset.archiveOp === "stop") button.hidden = true;
+        else button.disabled = false;
+      });
+    }
+    working = false;
+  }
+
+  root.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-archive-op]");
+    if (target) act(target.dataset.archiveOp);
+  });
+
+  window.addEventListener("beforeunload", (event) => {
+    if (!working) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+})();

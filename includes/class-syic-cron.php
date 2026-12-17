@@ -21,6 +21,16 @@ class SYIC_Cron {
 	const LOG = 'syic_cron_log';
 
 	/**
+	 * State of the email about a stopped cron.
+	 */
+	const ALERT = 'syic_cron_alert';
+
+	/**
+	 * The scheduled work must be late by this many seconds before the email is sent.
+	 */
+	const ALERT_AFTER = 6 * HOUR_IN_SECONDS;
+
+	/**
 	 * Maximum number of saved starts: one per minute for 24 hours.
 	 */
 	const LIMIT = 1440;
@@ -30,6 +40,7 @@ class SYIC_Cron {
 	 */
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'watch' ), 1 );
+		add_action( 'shutdown', array( __CLASS__, 'alert' ) );
 	}
 
 	/**
@@ -197,5 +208,69 @@ class SYIC_Cron {
 			'wget -q -O /dev/null --no-check-certificate "' . $url . '" >/dev/null 2>&1',
 			'curl -s -S -L -k -H "Host: ' . $host . ( $port ? ':' . $port : '' ) . '" "' . str_replace( '//' . $host, '//$(hostname -i)', $url ) . '" >/dev/null 2>&1',
 		);
+	}
+
+	/**
+	 * Since when the scheduled work has been waiting for cron, or 0 if it is not late.
+	 *
+	 * The scheduled conversion saves the time of each check, also when it starts without its
+	 * WordPress event. The deletion of backups moves its event after each start.
+	 *
+	 * @return int Timestamp.
+	 */
+	public static function late_since() {
+		$late = array();
+		if ( wp_next_scheduled( SYIC_Runner::CRON ) ) {
+			$late[] = max( 1, (int) SYIC_Runner::state()['tick'] + 5 * MINUTE_IN_SECONDS );
+		}
+		$clean = (int) wp_next_scheduled( SYIC_Cleaner::HOOK );
+		if ( $clean ) {
+			$late[] = $clean;
+		}
+
+		$since = $late ? min( $late ) : 0;
+
+		return $since && $since < time() ? $since : 0;
+	}
+
+	/**
+	 * Sends an email when cron stops, and another one when the work runs again. Checked at site visits.
+	 */
+	public static function alert() {
+		if ( wp_doing_cron() || ! SYIC_Settings::get( 'cron_alert' ) ) {
+			return;
+		}
+
+		$state = wp_parse_args(
+			(array) get_option( self::ALERT, array() ),
+			array(
+				'checked' => 0,
+				'sent'    => 0,
+			)
+		);
+		if ( $state['checked'] > time() - 10 * MINUTE_IN_SECONDS ) {
+			return;
+		}
+		$state['checked'] = time();
+
+		$since = self::late_since();
+		$to    = SYIC_Settings::get( 'alert_email' ) ? SYIC_Settings::get( 'alert_email' ) : get_option( 'admin_email' );
+		$site  = '[' . get_option( 'blogname' ) . '] ' . __( 'Image Converter', 'sylar-image-converter' ) . ': ';
+		$link  = admin_url( 'options-general.php?page=sylar-image-converter&tab=schedule' );
+		if ( $since && $since < time() - self::ALERT_AFTER && ! $state['sent'] ) {
+			$state['sent'] = time();
+			$lines         = array(
+				/* translators: %s: date and time. */
+				sprintf( __( 'Cron has not started the scheduled work since %s: the conversion tasks or the deletion of backups are waiting.', 'sylar-image-converter' ), wp_date( 'd.m.Y H:i', $since ) ),
+				__( 'Check the cron job of the hosting. The cron history and advice are on the Schedule tab:', 'sylar-image-converter' ),
+				$link,
+			);
+			wp_mail( $to, html_entity_decode( $site . __( 'cron has stopped', 'sylar-image-converter' ), ENT_QUOTES, 'UTF-8' ), html_entity_decode( implode( "\n\n", $lines ), ENT_QUOTES, 'UTF-8' ) );
+		} elseif ( ! $since && $state['sent'] ) {
+			$state['sent'] = 0;
+			wp_mail( $to, html_entity_decode( $site . __( 'cron works again', 'sylar-image-converter' ), ENT_QUOTES, 'UTF-8' ), html_entity_decode( __( 'The scheduled work runs again.', 'sylar-image-converter' ) . "\n\n" . $link, ENT_QUOTES, 'UTF-8' ) );
+		}
+
+		update_option( self::ALERT, $state, true ); // Autoloaded: it is read at visits.
 	}
 }

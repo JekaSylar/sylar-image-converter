@@ -133,14 +133,39 @@ class SYIC_Page {
 			$stats,
 			array(
 				'backups' => __( 'Can be restored', 'sylar-image-converter' ),
+				'kept'    => __( 'Backups take', 'sylar-image-converter' ),
 				'expired' => __( 'Expired, waiting for deletion', 'sylar-image-converter' ),
 				'until'   => __( 'The next backups expire on', 'sylar-image-converter' ),
 			)
 		);
 		self::cleaner_card();
+		self::archive_card();
 		self::load_card();
 		?>
 		<div data-runner>
+			<?php
+			$job = isset( $_GET['job'] ) ? SYIC_Jobs::get( absint( $_GET['job'] ) ) : null; // phpcs:ignore WordPress.Security.NonceVerification -- Only chooses what to show.
+			if ( $job ) :
+				?>
+			<div class="syic-card">
+				<h2><?php esc_html_e( 'Restore the originals of a task', 'sylar-image-converter' ); ?></h2>
+				<p>
+					<?php
+					/* translators: 1: task name, 2: number of images. */
+					echo esc_html( sprintf( __( '%1$s: %2$s converted images still have a backup. Keep this tab open until the end.', 'sylar-image-converter' ), SYIC_Jobs::name( $job ) . ' (' . SYIC_Jobs::title( $job ) . ')', number_format_i18n( count( SYIC_Jobs::restorable( $job->id ) ) ) ) );
+					?>
+				</p>
+				<p>
+					<label><input type="checkbox" data-bulk="exclude"> <?php esc_html_e( 'Exclude the restored images from later bulk conversions', 'sylar-image-converter' ); ?></label>
+				</p>
+				<p class="syic-buttons">
+					<input type="hidden" data-bulk="year" value="0">
+					<input type="hidden" data-bulk="job" value="<?php echo (int) $job->id; ?>">
+					<button type="button" class="button button-primary" data-run="restore"><?php esc_html_e( 'Restore the originals of this task', 'sylar-image-converter' ); ?></button>
+					<a href="<?php echo esc_url( SYIC_Admin::url( 'backups' ) ); ?>"><?php esc_html_e( 'All backups', 'sylar-image-converter' ); ?></a>
+				</p>
+			</div>
+			<?php else : ?>
 			<div class="syic-card">
 				<h2><?php esc_html_e( 'Restore originals', 'sylar-image-converter' ); ?></h2>
 				<p><?php esc_html_e( 'Restores the original files and their links for every image that still has a backup. Keep this tab open until the end. To restore only some images, select them in the media library (list view) and choose “Restore originals” in the bulk actions.', 'sylar-image-converter' ); ?></p>
@@ -153,6 +178,7 @@ class SYIC_Page {
 					<button type="button" class="button button-primary" data-run="restore"><?php esc_html_e( 'Restore all originals', 'sylar-image-converter' ); ?></button>
 				</p>
 			</div>
+			<?php endif; ?>
 
 			<div class="syic-card">
 				<h2><?php esc_html_e( 'Delete all backups in this tab', 'sylar-image-converter' ); ?></h2>
@@ -201,6 +227,62 @@ class SYIC_Page {
 			<p class="syic-message" data-cleaner-message role="status"></p>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Archive of the backups.
+	 */
+	private static function archive_card() {
+		?>
+		<div class="syic-card" data-archive>
+			<h2><?php esc_html_e( 'Download the backups', 'sylar-image-converter' ); ?></h2>
+			<p><?php esc_html_e( 'Makes a ZIP archive of all the originals that still have a backup, with the same folders as in uploads. Keep it on your computer, and then the backups can be deleted from the server. The archive is made in short steps while this tab is open, and large archives are split into parts of up to 1 GB.', 'sylar-image-converter' ); ?></p>
+			<div data-archive-status><?php echo self::archive_status(); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped inside. ?></div>
+			<p class="syic-message" data-archive-message role="status"></p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * State and buttons of the archive.
+	 *
+	 * @return string Escaped HTML.
+	 */
+	public static function archive_status() {
+		$state = SYIC_Archive::get();
+		$html  = '';
+
+		if ( 'working' === $state['status'] ) {
+			$html .= '<p><progress value="' . (int) $state['done'] . '" max="' . (int) max( 1, $state['total'] ) . '"></progress><br>';
+			/* translators: 1: processed images, 2: all images. */
+			$html .= esc_html( sprintf( __( 'Not finished: %1$s of %2$s images. Continue to finish the archive.', 'sylar-image-converter' ), number_format_i18n( $state['done'] ), number_format_i18n( $state['total'] ) ) ) . '</p>';
+		} elseif ( 'done' === $state['status'] ) {
+			/* translators: 1: date and time, 2: number of images. */
+			$html .= '<p>' . esc_html( sprintf( __( 'Made on %1$s from the backups of %2$s images. Backups deleted later are still in the archive.', 'sylar-image-converter' ), SYIC_Page_Schedule::date( $state['started'] ), number_format_i18n( $state['total'] ) ) );
+			if ( $state['missing'] ) {
+				/* translators: %s: number of files. */
+				$html .= ' ' . esc_html( sprintf( __( 'Files missing in the backup folder: %s.', 'sylar-image-converter' ), number_format_i18n( $state['missing'] ) ) );
+			}
+			$html .= '</p><ul class="syic-checks">';
+			foreach ( $state['parts'] as $index => $part ) {
+				$url   = wp_nonce_url( admin_url( 'admin-post.php?action=syic_archive&part=' . $index ), 'syic_archive' );
+				$html .= '<li><a class="button" href="' . esc_url( $url ) . '">' . esc_html( $part['name'] ) . '</a> ' . esc_html( size_format( $part['bytes'], 1 ) . ' · ' . number_format_i18n( $part['files'] ) ) . ' ' . esc_html__( 'files', 'sylar-image-converter' ) . '</li>';
+			}
+			$html .= '</ul>';
+		}
+
+		$html .= '<p class="syic-buttons">';
+		if ( 'working' === $state['status'] ) {
+			$html .= '<button type="button" class="button button-primary" data-archive-op="step">' . esc_html__( 'Continue', 'sylar-image-converter' ) . '</button>';
+		} else {
+			$html .= '<button type="button" class="button' . ( 'done' === $state['status'] ? '' : ' button-primary' ) . '" data-archive-op="start">' . esc_html( 'done' === $state['status'] ? __( 'Make the archive again', 'sylar-image-converter' ) : __( 'Make an archive', 'sylar-image-converter' ) ) . '</button>';
+		}
+		$html .= '<button type="button" class="button" data-archive-op="stop" hidden>' . esc_html__( 'Stop', 'sylar-image-converter' ) . '</button>';
+		if ( $state['status'] ) {
+			$html .= '<button type="button" class="button button-link-delete" data-archive-op="delete">' . esc_html__( 'Delete the archive from the server', 'sylar-image-converter' ) . '</button>';
+		}
+
+		return $html . '</p>';
 	}
 
 	/**
@@ -343,12 +425,34 @@ class SYIC_Page {
 							<p class="syic-indent">
 								<label><?php esc_html_e( 'Days to keep (1–14)', 'sylar-image-converter' ); ?> <input type="number" class="small-text" name="<?php echo esc_attr( $option ); ?>[backup_days]" value="<?php echo (int) $settings['backup_days']; ?>" min="1" max="14"></label>
 							</p>
+							<p class="syic-indent">
+								<label><input type="checkbox" name="<?php echo esc_attr( $option ); ?>[apply_backup_days]" value="1"> <?php esc_html_e( 'Also apply to the existing backups, counting from the day of their conversion', 'sylar-image-converter' ); ?></label>
+							</p>
 							<p>
 								<label><input type="radio" name="<?php echo esc_attr( $option ); ?>[delete_originals]" value="1" <?php checked( $settings['delete_originals'], 1 ); ?>> <?php esc_html_e( 'Delete immediately', 'sylar-image-converter' ); ?></label>
 							</p>
 							<p class="syic-indent syic-error"><?php esc_html_e( 'Frees disk space right away, but the originals cannot be restored. This also applies to new uploads.', 'sylar-image-converter' ); ?></p>
 						</fieldset>
-						<p class="description"><?php esc_html_e( 'Originals are removed only after the new files and all links have been checked. The choice applies to future conversions and does not change existing backups.', 'sylar-image-converter' ); ?></p>
+						<p class="description"><?php esc_html_e( 'Originals are removed only after the new files and all links have been checked. Without the checkbox above, the number of days applies only to future conversions. With it, backups that are older than the new number of days expire at once and are deleted in the background.', 'sylar-image-converter' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'New files', 'sylar-image-converter' ); ?></th>
+					<td>
+						<?php self::checkbox( 'latin_names', __( 'Use Latin letters in the names of the new files', 'sylar-image-converter' ) ); ?>
+						<p class="description"><?php esc_html_e( 'For example, фото-бібліотеки.jpg becomes foto-biblioteky.webp. Cyrillic letters and spaces in file names can break images after moving the site to another server. Names that are already in Latin letters do not change, and neither do names that old links write in different ways (as typed and percent-encoded): a restore must return each link exactly.', 'sylar-image-converter' ); ?></p>
+						<?php self::checkbox( 'strip_meta', __( 'Remove photo metadata: EXIF, GPS position, camera and author data', 'sylar-image-converter' ) ); ?>
+						<p class="description"><?php esc_html_e( 'Photos from phones often contain the place where they were taken. The colour profile is kept. The GD library always removes metadata; this setting matters for Imagick.', 'sylar-image-converter' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Cron problems', 'sylar-image-converter' ); ?></th>
+					<td>
+						<?php self::checkbox( 'cron_alert', __( 'Send an email if cron stops and the scheduled work is more than 6 hours late', 'sylar-image-converter' ) ); ?>
+						<p class="syic-indent">
+							<label><?php esc_html_e( 'Email', 'sylar-image-converter' ); ?> <input type="email" class="regular-text" name="<?php echo esc_attr( $option ); ?>[alert_email]" value="<?php echo esc_attr( $settings['alert_email'] ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>"></label>
+						</p>
+						<p class="description"><?php esc_html_e( 'Checked at site visits, because cron itself is what stopped. One email per problem, and another one when the work runs again.', 'sylar-image-converter' ); ?></p>
 					</td>
 				</tr>
 				<tr>

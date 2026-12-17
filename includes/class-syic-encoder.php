@@ -201,6 +201,11 @@ class SYIC_Encoder {
 		// WebP and AVIF do not reliably keep the EXIF rotation flag, so rotate the pixels.
 		$rotated = true === $editor->maybe_exif_rotate();
 
+		// GD never keeps metadata. Imagick keeps it, including the GPS position of a photo.
+		if ( SYIC_Settings::get( 'strip_meta' ) && method_exists( $editor, 'syic_strip_meta' ) ) {
+			$editor->syic_strip_meta();
+		}
+
 		if ( $resize ) {
 			$resized = $editor->resize( $resize[0], $resize[1], $resize[2] );
 			if ( is_wp_error( $resized ) ) {

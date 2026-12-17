@@ -40,7 +40,8 @@ class SYIC_Admin {
 		add_filter( 'removable_query_args', array( __CLASS__, 'removable_args' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'excluded_notice' ) );
 
-		foreach ( array( 'image', 'queue', 'process', 'report', 'stats', 'save_load', 'server_test', 'delete_backups', 'allow_excluded', 'exclude', 'clear_log', 'job_save', 'job_count', 'job_action', 'schedule', 'cron_check', 'cleaner' ) as $action ) {
+		add_action( 'admin_post_syic_archive', array( __CLASS__, 'archive_download' ) );
+		foreach ( array( 'image', 'queue', 'process', 'report', 'stats', 'save_load', 'server_test', 'delete_backups', 'allow_excluded', 'exclude', 'clear_log', 'job_save', 'job_count', 'job_action', 'schedule', 'cron_check', 'cleaner', 'archive' ) as $action ) {
 			add_action( 'wp_ajax_syic_' . $action, array( __CLASS__, 'ajax_' . $action ) );
 		}
 	}
@@ -212,6 +213,8 @@ class SYIC_Admin {
 					'tooMany'         => __( 'Stopped after several failed requests in a row. Check the server and start again.', 'sylar-image-converter' ),
 					'confirmCleanAll' => __( 'Delete all backups in the background? They will be deleted in portions at the next cron starts, and the originals can no longer be restored. You can stop this before all of them are deleted.', 'sylar-image-converter' ),
 					'deleting'        => __( 'Deleting… This can take up to half a minute.', 'sylar-image-converter' ),
+					'confirmArchiveDelete' => __( 'Delete the archive from the server? Download it first if you need it.', 'sylar-image-converter' ),
+					'archiveProgress' => __( 'Making the archive: %1$s of %2$s images. Keep this tab open.', 'sylar-image-converter' ),
 				),
 				'noCopy'  => 0 === SYIC_Settings::backup_days(),
 				'trial'   => SYIC_Jobs::TRIAL,
@@ -605,7 +608,8 @@ class SYIC_Admin {
 		$year   = isset( $_POST['year'] ) ? absint( $_POST['year'] ) : 0;
 		$sample = isset( $_POST['sample'] ) ? min( 500, absint( $_POST['sample'] ) ) : 0;
 		if ( 'restore' === $task ) {
-			$ids = self::restore_queue( $year );
+			$job = isset( $_POST['job'] ) ? absint( $_POST['job'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification
+			$ids = $job ? SYIC_Jobs::restorable( $job ) : self::restore_queue( $year );
 		} elseif ( 'delete' === $task ) {
 			$ids = self::restore_queue( 0, array( 'backup' ) );
 		} else {
@@ -751,6 +755,15 @@ class SYIC_Admin {
 				SYIC_Store::STATE
 			)
 		);
+		$kept     = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT SUM(GREATEST({$old}, {$disk})) FROM {$wpdb->postmeta} st
+				INNER JOIN {$wpdb->postmeta} r ON r.post_id = st.post_id AND r.meta_key = %s
+				WHERE st.meta_key = %s AND st.meta_value = 'backup'",
+				SYIC_Store::RECORD,
+				SYIC_Store::STATE
+			)
+		);
 		$excluded = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = %s", SYIC_Store::EXCLUDED ) );
 		$until    = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MIN(CAST(meta_value AS UNSIGNED)) FROM {$wpdb->postmeta} WHERE meta_key = %s AND CAST(meta_value AS UNSIGNED) > %d", SYIC_Store::UNTIL, time() ) );
 		// phpcs:enable
@@ -761,6 +774,7 @@ class SYIC_Admin {
 			'saved'     => $done && $done->bytes > 0 ? size_format( (int) $done->bytes, 1 ) : '0',
 			'excluded'  => number_format_i18n( (int) $excluded ),
 			'backups'   => number_format_i18n( count( self::restore_queue() ) ),
+			'kept'      => $kept > 0 ? size_format( $kept, 1 ) : '0',
 			'until'     => $until ? wp_date( get_option( 'date_format' ), $until ) : '—',
 			'expired'   => number_format_i18n( SYIC_Cleaner::due() ),
 			'errors'    => number_format_i18n( count( SYIC_Store::log_entries() ) ),
@@ -1008,5 +1022,49 @@ class SYIC_Admin {
 				'stats'   => self::stats(),
 			)
 		);
+	}
+
+	/**
+	 * AJAX: the archive of the backups.
+	 */
+	public static function ajax_archive() {
+		self::check_admin();
+
+		$op     = isset( $_POST['op'] ) ? sanitize_key( $_POST['op'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification -- Checked above.
+		$result = null;
+		if ( 'start' === $op ) {
+			$result = SYIC_Archive::start();
+		} elseif ( 'step' === $op ) {
+			$result = SYIC_Archive::step();
+		} elseif ( 'delete' === $op ) {
+			SYIC_Archive::delete();
+		} else {
+			wp_send_json_error( array( 'message' => __( 'Unknown action.', 'sylar-image-converter' ) ), 400 );
+		}
+		if ( is_wp_error( $result ) ) {
+			wp_send_json_error( array( 'message' => $result->get_error_message() ) );
+		}
+
+		$state = SYIC_Archive::get();
+		wp_send_json_success(
+			array(
+				'status' => $state['status'],
+				'done'   => $state['done'],
+				'total'  => $state['total'],
+				'html'   => SYIC_Page::archive_status(),
+			)
+		);
+	}
+
+	/**
+	 * Sends a finished part of the archive.
+	 */
+	public static function archive_download() {
+		check_admin_referer( 'syic_archive' );
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You are not allowed to do this.', 'sylar-image-converter' ), '', array( 'response' => 403 ) );
+		}
+
+		SYIC_Archive::download( isset( $_GET['part'] ) ? absint( $_GET['part'] ) : 0 );
 	}
 }

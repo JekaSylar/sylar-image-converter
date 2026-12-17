@@ -273,6 +273,27 @@ class SYIC_Converter {
 			return $built;
 		}
 
+		// A Latin name has one form in links, while the original may be linked as typed, percent-encoded
+		// or JSON-escaped. A restore must put back the same form, so it is remembered; if the links use
+		// several forms of the name, a restore could not tell them apart, and the original name is kept.
+		$plan      = null;
+		$link_form = 0;
+		if ( ! $args['fresh'] && $built['renamed'] ) {
+			$plan = self::checked_plan( $built['map'] );
+			if ( is_wp_error( $plan ) ) {
+				return $plan;
+			}
+			$link_form = SYIC_References::used_form( array_keys( $built['map'] ), wp_list_pluck( $plan['changes'], 'old' ) );
+			if ( false === $link_form ) {
+				$built = self::build( $id, $main_rel, $metadata, array_merge( $options, array( 'keep_name' => true ) ) );
+				if ( is_wp_error( $built ) ) {
+					return $built;
+				}
+				$plan      = null;
+				$link_form = 0;
+			}
+		}
+
 		// Compare only the files that visitors download: the main image and its thumbnails.
 		$old_bytes = array_sum( array_intersect_key( $old['all'], $old['served'] ) );
 		$new_bytes = array_sum( wp_list_pluck( $built['files'], 'bytes' ) );
@@ -313,7 +334,7 @@ class SYIC_Converter {
 		}
 
 		if ( ! $args['fresh'] ) {
-			$plan = self::checked_plan( $built['map'] );
+			$plan = $plan ? $plan : self::checked_plan( $built['map'] );
 			if ( is_wp_error( $plan ) ) {
 				return $plan;
 			}
@@ -341,6 +362,7 @@ class SYIC_Converter {
 			'new_meta'      => $built['metadata'],
 			'new_files'     => array(),
 			'map'           => $built['map'],
+			'link_form'     => $link_form,
 			'old_bytes'     => $old_bytes,
 			'new_bytes'     => $new_bytes,
 			'disk_bytes'    => $result['disk_bytes'],
@@ -541,7 +563,8 @@ class SYIC_Converter {
 		}
 
 		$map  = self::reverse_map( $record );
-		$plan = self::checked_plan( $map );
+		$form = isset( $record['link_form'] ) ? (int) $record['link_form'] : 0;
+		$plan = self::checked_plan( $map, $form );
 		if ( is_wp_error( $plan ) ) {
 			return $plan;
 		}
@@ -570,7 +593,7 @@ class SYIC_Converter {
 		if ( ! self::switch_attachment( $id, $record['old_file'], $record['old_mime'], $record['old_meta'] ) ) {
 			return new WP_Error( 'syic_switch', __( 'WordPress did not accept the original file. Click Restore again.', 'sylar-image-converter' ) );
 		}
-		$check = self::checked_plan( $map );
+		$check = self::checked_plan( $map, $form );
 		if ( is_wp_error( $check ) || $check['changes'] ) {
 			return new WP_Error( 'syic_verify', __( 'Some links still point to the converted file. Click Restore again.', 'sylar-image-converter' ) );
 		}
@@ -599,11 +622,12 @@ class SYIC_Converter {
 	/**
 	 * Plans link changes and fails if any link cannot be changed safely.
 	 *
-	 * @param array $map Old path => new path.
+	 * @param array $map  Old path => new path.
+	 * @param int   $form Form of the new paths, see SYIC_References::used_form().
 	 * @return array|WP_Error
 	 */
-	private static function checked_plan( $map ) {
-		$plan = ( new SYIC_References( $map ) )->plan();
+	private static function checked_plan( $map, $form = 0 ) {
+		$plan = ( new SYIC_References( $map, $form ) )->plan();
 		if ( ! is_wp_error( $plan ) && $plan['unresolved'] ) {
 			return new WP_Error(
 				'syic_unresolved',
@@ -740,7 +764,7 @@ class SYIC_Converter {
 	 * @param string $main_rel Main file.
 	 * @param array  $metadata Current metadata.
 	 * @param array  $options  Conversion options.
-	 * @return array|WP_Error array( files, main, metadata, map ).
+	 * @return array|WP_Error array( files, main, metadata, map, renamed ).
 	 */
 	private static function build( $id, $main_rel, $metadata, $options ) {
 		SYIC_Store::remove_folder( 'tmp', $id );
@@ -753,7 +777,9 @@ class SYIC_Converter {
 		$dir    = self::dir( $main_rel );
 		$source = $base . $main_rel;
 		$ext    = $options['format'];
-		$stem   = self::free_stem( $base . $dir, (string) preg_replace( '~(?:-scaled|-rotated)?\.[^.]+$~', '', wp_basename( $main_rel ) ), $ext );
+		$name   = (string) preg_replace( '~(?:-scaled|-rotated)?\.[^.]+$~', '', wp_basename( $main_rel ) );
+		$latin  = empty( $options['keep_name'] ) ? self::name_stem( $name ) : $name;
+		$stem   = self::free_stem( $base . $dir, $latin, $ext );
 		$info   = wp_getimagesize( $source );
 		$edge   = $options['max_edge'];
 		$resize = $info && $edge > 0 && max( $info[0], $info[1] ) > $edge ? array( $edge, $edge, false ) : null;
@@ -851,7 +877,35 @@ class SYIC_Converter {
 			'main'     => $new_main,
 			'metadata' => $new_meta,
 			'map'      => $map,
+			'renamed'  => $latin !== $name,
 		);
+	}
+
+	/**
+	 * Name of the new file. Cyrillic letters, spaces and other characters that break links on some
+	 * servers are replaced if the setting is on. Plain Latin names stay as they are.
+	 *
+	 * @param string $stem Name of the original without the extension.
+	 * @return string
+	 */
+	public static function name_stem( $stem ) {
+		if ( ! SYIC_Settings::get( 'latin_names' ) || preg_match( '/^[A-Za-z0-9_\-.]+$/', $stem ) ) {
+			return $stem;
+		}
+
+		// Ukrainian letters, as in the official transliteration, and the Russian ones that differ.
+		$letters = array(
+			'а' => 'a', 'б' => 'b', 'в' => 'v', 'г' => 'h', 'ґ' => 'g', 'д' => 'd', 'е' => 'e', 'є' => 'ie',
+			'ж' => 'zh', 'з' => 'z', 'и' => 'y', 'і' => 'i', 'ї' => 'i', 'й' => 'i', 'к' => 'k', 'л' => 'l',
+			'м' => 'm', 'н' => 'n', 'о' => 'o', 'п' => 'p', 'р' => 'r', 'с' => 's', 'т' => 't', 'у' => 'u',
+			'ф' => 'f', 'х' => 'kh', 'ц' => 'ts', 'ч' => 'ch', 'ш' => 'sh', 'щ' => 'shch', 'ь' => '', 'ю' => 'iu',
+			'я' => 'ia', 'ё' => 'e', 'ы' => 'y', 'э' => 'e', 'ъ' => '', '’' => '', "'" => '', 'ʼ' => '',
+		); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing
+		$name    = strtr( function_exists( 'mb_strtolower' ) ? mb_strtolower( $stem, 'UTF-8' ) : strtolower( $stem ), $letters );
+		$name    = strtolower( remove_accents( $name ) );
+		$name    = trim( (string) preg_replace( '/[^a-z0-9_]+/', '-', $name ), '-_' );
+
+		return '' === $name ? 'image' : $name;
 	}
 
 	/**

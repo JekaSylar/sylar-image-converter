@@ -8,6 +8,16 @@ No API keys, accounts, quotas or external services: your images never leave your
 ![PHP 7.4+](https://img.shields.io/badge/PHP-7.4%2B-777bb4)
 ![License: GPL v2 or later](https://img.shields.io/badge/License-GPL%20v2%20or%20later-blue)
 
+## What's new in 1.8.0
+
+- **Latin file names.** When an image is converted, Cyrillic letters and spaces in its name are replaced: `фото-бібліотеки.jpg` becomes `foto-biblioteky.webp`. Old links keep working through the redirects. If old links write the name in different ways (as typed and percent-encoded), the name is kept, so that a restore returns every link exactly.
+- **Photo metadata is removed with Imagick too.** EXIF, the GPS position, camera and author data are removed from the new files; the colour profile is kept.
+- **The number of days for existing backups.** A new number of days can also be applied to the backups that already exist, counting from the day of their conversion.
+- **Backup size.** The **Restore and backups** tab shows how much disk space the backups take.
+- **Restore by task.** The card of a scheduled task links to the restore of only the images that this task converted.
+- **Email when cron stops.** If the scheduled conversion or the deletion of backups is more than 6 hours late, the plugin sends one email, and another one when the work runs again.
+- **Download the backups.** A ZIP archive of all the originals that still have a backup, with the same folders as in `uploads`. It is made in short steps and split into parts of up to 1 GB, so a weak server can make it too. Keep it on your computer and then delete the backups from the server.
+
 ## What's new in 1.7.0
 
 - **Backups are deleted in the background.** Expired backups are deleted in small portions at each cron start, with working hours and a portion size that you choose, for example 300 backups every night from 01:00 to 06:00. The **Restore and backups** tab shows how many are waiting, when the next start is planned and what the last start did.
@@ -228,6 +238,7 @@ location ^~ /wp-content/uploads/sylar-image-converter/ {
 | `sylar_image_converter_conflicts` | filter | Names of other active converters that pause this plugin |
 | `sylar_image_converter_changed` | action | The links to an image have changed. Receives the attachment ID |
 | `sylar_image_converter_purge_cache` | action | Page caches should be cleared |
+| `sylar_image_converter_archive_part_bytes` | filter | Largest part of the backup archive in bytes, at most 1 GB |
 
 Example: search for links in a custom table.
 

@@ -19,6 +19,7 @@ delete_option( 'syic_cron_log' );
 delete_option( 'syic_runner' );
 delete_option( 'syic_worker' );
 delete_option( 'syic_cleaner' );
+delete_option( 'syic_cron_alert' );
 delete_transient( 'syic_server_test' );
 
 global $wpdb;
@@ -33,3 +34,13 @@ wp_clear_scheduled_hook( 'syic_run_jobs' );
 wp_clear_scheduled_hook( 'syic_purge_backups' );
 wp_clear_scheduled_hook( 'syic_purge_page_cache' );
 wp_clear_scheduled_hook( 'syic_clean_backups' );
+
+// The archive is only a copy for downloading, so it is removed with the plugin.
+$syic_archive = trailingslashit( wp_get_upload_dir()['basedir'] ) . 'sylar-image-converter/archive/';
+foreach ( is_dir( $syic_archive ) ? (array) scandir( $syic_archive ) : array() as $syic_file ) {
+	if ( is_file( $syic_archive . $syic_file ) ) {
+		wp_delete_file( $syic_archive . $syic_file );
+	}
+}
+@rmdir( $syic_archive ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+delete_option( 'syic_archive' );

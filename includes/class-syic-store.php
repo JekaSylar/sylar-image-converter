@@ -494,6 +494,61 @@ class SYIC_Store {
 	}
 
 	/**
+	 * Gives the existing backups a new number of days, counted from the day of their conversion.
+	 *
+	 * Two SQL queries instead of loading thousands of records into PHP. The record of a conversion ends
+	 * with its own number of days; an earlier conversion, if any, comes first in the record.
+	 *
+	 * @param int $days New number of days.
+	 * @return int Number of changed backups.
+	 */
+	public static function apply_backup_days( $days ) {
+		global $wpdb;
+
+		$days = max( 1, min( 14, (int) $days ) );
+		$kept = "CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(r.meta_value, '\"backup_days\";i:', -1), ';', 1) AS SIGNED)";
+
+		// phpcs:disable WordPress.DB
+		$changed = (int) $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->postmeta} u INNER JOIN {$wpdb->postmeta} r ON r.post_id = u.post_id AND r.meta_key = %s
+				SET u.meta_value = CAST(u.meta_value AS SIGNED) + (%d - {$kept}) * %d
+				WHERE u.meta_key = %s AND r.meta_value LIKE %s AND {$kept} BETWEEN 1 AND 14 AND {$kept} <> %d",
+				self::RECORD,
+				$days,
+				DAY_IN_SECONDS,
+				self::UNTIL,
+				'%' . $wpdb->esc_like( '"backup_days";i:' ) . '%',
+				$days
+			)
+		);
+
+		// Numbers in serialized data have no length, so a plain replacement keeps the record valid.
+		for ( $old = 1; $old <= 14; $old++ ) {
+			if ( $old !== $days ) {
+				$wpdb->query(
+					$wpdb->prepare(
+						"UPDATE {$wpdb->postmeta} SET meta_value = REPLACE(meta_value, %s, %s) WHERE meta_key = %s AND meta_value LIKE %s AND post_id IN (SELECT post_id FROM (SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s) AS b)",
+						'"backup_days";i:' . $old . ';',
+						'"backup_days";i:' . $days . ';',
+						self::RECORD,
+						'%' . $wpdb->esc_like( '"backup_days";i:' . $old . ';' ) . '%',
+						self::UNTIL
+					)
+				);
+			}
+		}
+		// phpcs:enable
+
+		if ( function_exists( 'wp_cache_supports' ) && wp_cache_supports( 'flush_group' ) ) {
+			wp_cache_flush_group( 'post_meta' );
+		}
+		SYIC_Cleaner::schedule( true );
+
+		return $changed;
+	}
+
+	/**
 	 * Adds an error to the log. A repeated error replaces its older copy.
 	 *
 	 * @param int    $id      Attachment ID.

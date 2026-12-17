@@ -63,18 +63,25 @@ class SYIC_References {
 	/**
 	 * Constructor.
 	 *
-	 * @param array $map Old path => new path, both relative to the uploads folder.
+	 * @param array $map  Old path => new path, both relative to the uploads folder.
+	 * @param int   $form When several forms of an old path look the same (a Latin name is the same typed
+	 *                    and percent-encoded), the form of the new path they become: see used_form().
 	 */
-	public function __construct( $map ) {
+	public function __construct( $map, $form = 0 ) {
 		$base_url           = wp_get_upload_dir()['baseurl'];
 		$this->uploads_path = trailingslashit( (string) wp_parse_url( $base_url, PHP_URL_PATH ) );
 		$this->hosts        = self::own_hosts( $base_url );
 
 		foreach ( $map as $old => $new ) {
 			$new_forms = self::forms( $new );
-			foreach ( self::forms( $old ) as $index => $form ) {
-				if ( ! isset( $this->pairs[ $form ] ) ) {
-					$this->pairs[ $form ] = $new_forms[ $index ];
+			$old_forms = self::forms( $old );
+			$order     = array_keys( $old_forms );
+			if ( isset( $old_forms[ $form ], $old_forms[ $form + 1 ] ) && 0 === $form % 2 ) {
+				$order = array_merge( array( $form, $form + 1 ), array_diff( $order, array( $form, $form + 1 ) ) );
+			}
+			foreach ( $order as $index ) {
+				if ( ! isset( $this->pairs[ $old_forms[ $index ] ] ) ) {
+					$this->pairs[ $old_forms[ $index ] ] = $new_forms[ $index ];
 				}
 			}
 
@@ -154,6 +161,42 @@ class SYIC_References {
 		}
 
 		return $forms;
+	}
+
+	/**
+	 * In which form these paths are written in the texts.
+	 *
+	 * @param string[] $paths Paths relative to the uploads folder.
+	 * @param string[] $texts Values that contain links.
+	 * @return int|false Index of the form in forms() (0 typed, 2 percent-encoded, 4 with lower-case codes,
+	 *                   6 JSON, 8 block editor), 0 if no form is found, false if different forms are used.
+	 */
+	public static function used_form( $paths, $texts ) {
+		$found = array();
+		foreach ( $paths as $path ) {
+			$forms = self::forms( $path );
+			$seen  = array();
+			for ( $index = 0; $index < count( $forms ); $index += 2 ) {
+				// The same text in two forms (a plain Latin path) is one form.
+				$plain = $forms[ $index ];
+				if ( isset( $seen[ $plain ] ) ) {
+					continue;
+				}
+				$seen[ $plain ] = true;
+				foreach ( $texts as $text ) {
+					if ( false !== strpos( $text, $plain ) || false !== strpos( $text, $forms[ $index + 1 ] ) ) {
+						$found[ $index ] = true;
+						break;
+					}
+				}
+			}
+		}
+
+		if ( count( $found ) > 1 ) {
+			return false;
+		}
+
+		return $found ? (int) key( $found ) : 0;
 	}
 
 	/**
