@@ -41,12 +41,12 @@
     return json.data;
   }
 
-  // Also used by the scripts of the Schedule and Exclusions tabs.
+  // Also used by the scripts of the Schedule, Exclusions and Backups tabs.
   window.syic = { data, t, post, format };
 
   // Decides how long to wait after each image. The load settings can change while a task is running.
-  function createPacer(light = false) {
-    const settings = () => (light ? { batch_size: 0, batch_pause: 0, image_delay: 0 } : load);
+  function createPacer() {
+    const settings = () => load;
     let sinceBreak = 0;
     let count = 0;
     let sum = 0;
@@ -460,7 +460,7 @@
     const total = { good: 0, skipped: 0, errors: 0, disk: 0, saved: 0 };
     const extra = task === "restore" && $("exclude").checked ? { exclude: 1 } : {};
     const size = task === "delete" ? 10 : 1;
-    const pacer = createPacer(task === "delete");
+    const pacer = createPacer(); // Deleting thousands of folders without breaks can stop a weak server too.
     let failures = 0;
     let done = 0;
 

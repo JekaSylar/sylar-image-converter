@@ -2,7 +2,7 @@
 Contributors: sylar
 Requires at least: 6.5
 Requires PHP: 7.4
-Stable tag: 1.6.0
+Stable tag: 1.7.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,6 +66,14 @@ Then open Settings → WebP / AVIF.
 * `sylar_image_converter_purge_cache` (action): page caches should be cleared.
 
 == Changelog ==
+
+= 1.7.0 =
+* Expired backups are deleted in the background in small portions at each cron start, with optional working hours and a portion size. The "Restore and backups" tab shows the number of expired backups, the next start and the result of the last start, and can delete one portion right away.
+* "Delete all backups in the background": deletes every backup in portions, without keeping the browser open. It can be stopped.
+* Fixed: expired backups were not deleted on hosting where a failed WordPress cron request blocks the other events. The deletion now starts in the same way as the scheduled conversion.
+* Fixed: only 200 expired backups were deleted per day, and none on a day when an image was being converted at that moment.
+* Fixed: an expired deadline of an image without a backup in the usual state could block the deletion of the other backups.
+* Fixed: "Delete all backups now" sent its requests without breaks and could stop a weak server. It now uses the server breaks.
 
 = 1.6.0 =
 * New "Schedule" tab: background conversion by folder, with its own format, quality, source formats, start date, working hours, image limit, server breaks and optional email results. Tasks run one after another.

@@ -67,6 +67,7 @@ class SYIC_Store {
 		wp_clear_scheduled_hook( self::CRON );
 		wp_clear_scheduled_hook( 'syic_purge_page_cache' );
 		wp_clear_scheduled_hook( SYIC_Runner::CRON );
+		wp_clear_scheduled_hook( SYIC_Cleaner::HOOK );
 	}
 
 	/**
@@ -455,11 +456,12 @@ class SYIC_Store {
 	/**
 	 * Deletes the backups of several images. Images without a backup are ignored.
 	 *
-	 * @param int[] $ids Attachment IDs.
-	 * @return array|WP_Error array( deleted, freed, failed => ID => error message ).
+	 * @param int[] $ids  Attachment IDs.
+	 * @param int   $wait Seconds to wait for the lock.
+	 * @return array|WP_Error array( deleted, freed, failed => ID => error message, ignored => ID => state ).
 	 */
-	public static function delete_backups( $ids ) {
-		if ( ! self::lock( 20 ) ) {
+	public static function delete_backups( $ids, $wait = 20 ) {
+		if ( ! self::lock( $wait ) ) {
 			return new WP_Error( 'syic_locked', __( 'Another image is being processed. Please try again.', 'sylar-image-converter' ) );
 		}
 
@@ -467,10 +469,13 @@ class SYIC_Store {
 			'deleted' => 0,
 			'freed'   => 0,
 			'failed'  => array(),
+			'ignored' => array(),
 		);
 		foreach ( $ids as $id ) {
 			wp_cache_delete( $id, 'post_meta' ); // The image may have been restored while this request was waiting.
-			if ( 'backup' !== self::state( $id ) ) {
+			$state = self::state( $id );
+			if ( 'backup' !== $state ) {
+				$result['ignored'][ $id ] = $state;
 				continue;
 			}
 
@@ -486,25 +491,6 @@ class SYIC_Store {
 		self::unlock();
 
 		return $result;
-	}
-
-	/**
-	 * Daily task: deletes expired backups.
-	 */
-	public static function purge() {
-		global $wpdb;
-
-		// phpcs:ignore WordPress.DB
-		$ids    = $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND CAST(meta_value AS UNSIGNED) <= %d ORDER BY meta_id LIMIT 200", self::UNTIL, time() ) );
-		$result = self::delete_backups( array_map( 'intval', $ids ) );
-		if ( is_wp_error( $result ) ) {
-			return;
-		}
-
-		// Try these again later, so that they never block the other backups.
-		foreach ( array_keys( $result['failed'] ) as $id ) {
-			update_post_meta( $id, self::UNTIL, time() + DAY_IN_SECONDS );
-		}
 	}
 
 	/**

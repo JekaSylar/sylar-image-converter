@@ -487,7 +487,9 @@ class SYIC_Converter {
 					return count( $record['old_files'] ); // Still "processing": starting again will retry.
 				}
 			}
-			update_post_meta( $id, SYIC_Store::UNTIL, time() + $record['backup_days'] * DAY_IN_SECONDS );
+			$until = time() + $record['backup_days'] * DAY_IN_SECONDS;
+			update_post_meta( $id, SYIC_Store::UNTIL, $until );
+			SYIC_Cleaner::expect( $until );
 		}
 
 		if ( ! SYIC_Store::save( $id, $keep ? 'backup' : 'final' ) ) {

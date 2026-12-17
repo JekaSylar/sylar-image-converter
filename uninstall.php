@@ -18,6 +18,7 @@ delete_option( 'syic_version' );
 delete_option( 'syic_cron_log' );
 delete_option( 'syic_runner' );
 delete_option( 'syic_worker' );
+delete_option( 'syic_cleaner' );
 delete_transient( 'syic_server_test' );
 
 global $wpdb;
@@ -31,3 +32,4 @@ $wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'syic\\_token
 wp_clear_scheduled_hook( 'syic_run_jobs' );
 wp_clear_scheduled_hook( 'syic_purge_backups' );
 wp_clear_scheduled_hook( 'syic_purge_page_cache' );
+wp_clear_scheduled_hook( 'syic_clean_backups' );

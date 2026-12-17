@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sylar Image Converter – WebP & AVIF
  * Description:       Converts JPEG, PNG, GIF, BMP, WebP and AVIF images to WebP or AVIF on your own server, right away or in the background on a schedule. Safely updates their links and can restore the originals. No external services.
- * Version:           1.6.0
+ * Version:           1.7.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Sylar
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SYIC_VERSION', '1.6.0' );
+define( 'SYIC_VERSION', '1.7.0' );
 define( 'SYIC_FILE', __FILE__ );
 define( 'SYIC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SYIC_URL', plugin_dir_url( __FILE__ ) );
@@ -32,6 +32,7 @@ require_once SYIC_DIR . 'includes/class-syic-queue.php';
 require_once SYIC_DIR . 'includes/class-syic-jobs.php';
 require_once SYIC_DIR . 'includes/class-syic-cron.php';
 require_once SYIC_DIR . 'includes/class-syic-runner.php';
+require_once SYIC_DIR . 'includes/class-syic-cleaner.php';
 require_once SYIC_DIR . 'includes/class-syic-hooks.php';
 
 if ( is_admin() ) {
@@ -57,6 +58,7 @@ register_deactivation_hook( __FILE__, array( 'SYIC_Store', 'deactivate' ) );
 SYIC_Hooks::init();
 SYIC_Cron::init();
 SYIC_Runner::init();
+SYIC_Cleaner::init();
 
 if ( is_admin() ) {
 	SYIC_Admin::init();

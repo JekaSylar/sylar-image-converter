@@ -133,9 +133,11 @@ class SYIC_Page {
 			$stats,
 			array(
 				'backups' => __( 'Can be restored', 'sylar-image-converter' ),
-				'until'   => __( 'The first backups expire on', 'sylar-image-converter' ),
+				'expired' => __( 'Expired, waiting for deletion', 'sylar-image-converter' ),
+				'until'   => __( 'The next backups expire on', 'sylar-image-converter' ),
 			)
 		);
+		self::cleaner_card();
 		self::load_card();
 		?>
 		<div data-runner>
@@ -153,14 +155,99 @@ class SYIC_Page {
 			</div>
 
 			<div class="syic-card">
-				<h2><?php esc_html_e( 'Delete backups', 'sylar-image-converter' ); ?></h2>
-				<p><?php esc_html_e( 'Expired backups are deleted once a day by WP-Cron. On sites with few visitors this may happen later. You can delete all of them now to free disk space, but the originals can no longer be restored.', 'sylar-image-converter' ); ?></p>
+				<h2><?php esc_html_e( 'Delete all backups in this tab', 'sylar-image-converter' ); ?></h2>
+				<p><?php esc_html_e( 'Deletes 10 backups per request, with the server breaks above. Keep this tab open until the end. On weak hosting, deleting in the background is safer.', 'sylar-image-converter' ); ?></p>
 				<p><button type="button" class="button button-link-delete" data-run="delete"><?php esc_html_e( 'Delete all backups now', 'sylar-image-converter' ); ?></button></p>
 			</div>
 
 			<?php self::progress(); ?>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Background deletion of backups.
+	 */
+	private static function cleaner_card() {
+		$settings = SYIC_Cleaner::get();
+		?>
+		<div class="syic-card" data-cleaner>
+			<h2><?php esc_html_e( 'Deleting backups in the background', 'sylar-image-converter' ); ?></h2>
+			<p><?php esc_html_e( 'Expired backups are deleted in small portions at each cron start, so the server is never loaded for long. You can close the browser.', 'sylar-image-converter' ); ?></p>
+			<div data-cleaner-status><?php echo self::cleaner_status(); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped inside. ?></div>
+			<p class="syic-load">
+				<label><?php esc_html_e( 'From', 'sylar-image-converter' ); ?>
+					<input type="time" value="<?php echo esc_attr( $settings['from'] ); ?>" data-cleaner-field="from">
+				</label>
+				<label><?php esc_html_e( 'To', 'sylar-image-converter' ); ?>
+					<input type="time" value="<?php echo esc_attr( $settings['to'] ); ?>" data-cleaner-field="to">
+				</label>
+				<label><?php esc_html_e( 'Backups per start', 'sylar-image-converter' ); ?>
+					<input type="number" min="<?php echo (int) SYIC_Cleaner::PORTION[0]; ?>" max="<?php echo (int) SYIC_Cleaner::PORTION[1]; ?>" value="<?php echo (int) $settings['portion']; ?>" data-cleaner-field="portion">
+				</label>
+				<button type="button" class="button" data-cleaner-op="save"><?php esc_html_e( 'Save changes', 'sylar-image-converter' ); ?></button>
+			</p>
+			<p class="description">
+				<?php
+				/* translators: %d: seconds. */
+				echo esc_html( sprintf( __( '“From” and “To” are the working hours. The same time in both fields means around the clock. Each start works for up to %d seconds and continues 5 minutes later while there are expired backups. Weak hosting: 100–300 backups per start.', 'sylar-image-converter' ), SYIC_Cleaner::BUDGET ) );
+				?>
+			</p>
+			<p class="syic-buttons">
+				<button type="button" class="button button-link-delete" data-cleaner-op="all" <?php echo $settings['all'] ? 'hidden' : ''; ?>><?php esc_html_e( 'Delete all backups in the background', 'sylar-image-converter' ); ?></button>
+				<button type="button" class="button" data-cleaner-op="cancel" <?php echo $settings['all'] ? '' : 'hidden'; ?>><?php esc_html_e( 'Stop deleting all backups', 'sylar-image-converter' ); ?></button>
+				<button type="button" class="button" data-cleaner-op="now"><?php esc_html_e( 'Delete one portion now', 'sylar-image-converter' ); ?></button>
+			</p>
+			<p class="syic-message" data-cleaner-message role="status"></p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * State of the background deletion.
+	 *
+	 * @return string Escaped HTML.
+	 */
+	public static function cleaner_status() {
+		$settings = SYIC_Cleaner::get();
+		$due      = SYIC_Cleaner::due();
+		$next     = (int) wp_next_scheduled( SYIC_Cleaner::HOOK );
+		$lines    = array();
+
+		if ( $settings['all'] ) {
+			/* translators: %s: number of backups. */
+			$lines[] = sprintf( __( 'All backups made before the start are being deleted. Left: %s.', 'sylar-image-converter' ), number_format_i18n( $due ) );
+		} elseif ( $due ) {
+			/* translators: %s: number of backups. */
+			$lines[] = sprintf( __( 'Expired backups waiting for deletion: %s.', 'sylar-image-converter' ), number_format_i18n( $due ) );
+		}
+
+		if ( ! $next ) {
+			$lines[] = __( 'Nothing is planned: there are no backups.', 'sylar-image-converter' );
+		} elseif ( $next < time() - HOUR_IN_SECONDS ) { // A cron job every 30 minutes can start it that late.
+			/* translators: %s: date and time. */
+			$lines[] = '<span class="syic-error">' . esc_html( sprintf( __( 'The start planned for %s is more than an hour late: cron has not run since then. Check the cron history on the Schedule tab, or delete one portion now.', 'sylar-image-converter' ), SYIC_Page_Schedule::date( $next ) ) ) . '</span>';
+		} else {
+			/* translators: %s: date and time. */
+			$lines[] = sprintf( __( 'Next start: %s, or with the first cron start after that.', 'sylar-image-converter' ), SYIC_Page_Schedule::date( $next ) );
+		}
+
+		if ( $settings['last'] ) {
+			$notes = array(
+				'busy' => __( 'It stopped early because images were being converted, and will continue at the next start.', 'sylar-image-converter' ),
+				'time' => __( 'It stopped at the time limit of one start, and will continue at the next start.', 'sylar-image-converter' ),
+			);
+			/* translators: 1: date and time, 2: number of backups, 3: size. */
+			$last    = sprintf( __( 'Last start: %1$s. Deleted backups: %2$s, freed: %3$s.', 'sylar-image-converter' ), SYIC_Page_Schedule::date( $settings['last'] ), number_format_i18n( $settings['deleted'] ), $settings['freed'] ? size_format( $settings['freed'], 1 ) : '0' );
+			$lines[] = isset( $notes[ $settings['note'] ] ) ? $last . ' ' . $notes[ $settings['note'] ] : $last;
+		}
+
+		$html = '<ul class="syic-checks">';
+		foreach ( $lines as $line ) {
+			$html .= '<li>' . ( 0 === strpos( $line, '<span' ) ? $line : esc_html( $line ) ) . '</li>';
+		}
+
+		return $html . '</ul>';
 	}
 
 	/**

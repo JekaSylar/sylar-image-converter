@@ -40,7 +40,7 @@ class SYIC_Admin {
 		add_filter( 'removable_query_args', array( __CLASS__, 'removable_args' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'excluded_notice' ) );
 
-		foreach ( array( 'image', 'queue', 'process', 'report', 'stats', 'save_load', 'server_test', 'delete_backups', 'allow_excluded', 'exclude', 'clear_log', 'job_save', 'job_count', 'job_action', 'schedule', 'cron_check' ) as $action ) {
+		foreach ( array( 'image', 'queue', 'process', 'report', 'stats', 'save_load', 'server_test', 'delete_backups', 'allow_excluded', 'exclude', 'clear_log', 'job_save', 'job_count', 'job_action', 'schedule', 'cron_check', 'cleaner' ) as $action ) {
 			add_action( 'wp_ajax_syic_' . $action, array( __CLASS__, 'ajax_' . $action ) );
 		}
 	}
@@ -76,6 +76,9 @@ class SYIC_Admin {
 		} else {
 			SYIC_Store::schedule();
 			SYIC_Runner::schedule();
+		}
+		if ( ! wp_next_scheduled( SYIC_Cleaner::HOOK ) ) {
+			SYIC_Cleaner::schedule(); // Also moves the backups of version 1.6.0 and earlier to the new deletion.
 		}
 	}
 
@@ -134,7 +137,7 @@ class SYIC_Admin {
 		}
 
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
-		if ( in_array( $tab, array( 'schedule', 'excluded' ), true ) ) {
+		if ( in_array( $tab, array( 'schedule', 'excluded', 'backups' ), true ) ) {
 			wp_enqueue_script( 'syic-' . $tab, SYIC_URL . 'assets/' . $tab . '.js', array( 'syic-admin' ), SYIC_VERSION, true );
 		}
 		if ( 'excluded' === $tab ) {
@@ -207,6 +210,8 @@ class SYIC_Admin {
 					'confirmInclude'  => __( 'Remove the selected images from the list? Their files are not deleted, but they can be converted again.', 'sylar-image-converter' ),
 					'selected'        => __( 'Selected: %1$s', 'sylar-image-converter' ),
 					'tooMany'         => __( 'Stopped after several failed requests in a row. Check the server and start again.', 'sylar-image-converter' ),
+					'confirmCleanAll' => __( 'Delete all backups in the background? They will be deleted in portions at the next cron starts, and the originals can no longer be restored. You can stop this before all of them are deleted.', 'sylar-image-converter' ),
+					'deleting'        => __( 'Deleting… This can take up to half a minute.', 'sylar-image-converter' ),
 				),
 				'noCopy'  => 0 === SYIC_Settings::backup_days(),
 				'trial'   => SYIC_Jobs::TRIAL,
@@ -747,7 +752,7 @@ class SYIC_Admin {
 			)
 		);
 		$excluded = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = %s", SYIC_Store::EXCLUDED ) );
-		$until    = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MIN(CAST(meta_value AS UNSIGNED)) FROM {$wpdb->postmeta} WHERE meta_key = %s", SYIC_Store::UNTIL ) );
+		$until    = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MIN(CAST(meta_value AS UNSIGNED)) FROM {$wpdb->postmeta} WHERE meta_key = %s AND CAST(meta_value AS UNSIGNED) > %d", SYIC_Store::UNTIL, time() ) );
 		// phpcs:enable
 
 		$stats = array(
@@ -757,6 +762,7 @@ class SYIC_Admin {
 			'excluded'  => number_format_i18n( (int) $excluded ),
 			'backups'   => number_format_i18n( count( self::restore_queue() ) ),
 			'until'     => $until ? wp_date( get_option( 'date_format' ), $until ) : '—',
+			'expired'   => number_format_i18n( SYIC_Cleaner::due() ),
 			'errors'    => number_format_i18n( count( SYIC_Store::log_entries() ) ),
 		);
 
@@ -968,5 +974,39 @@ class SYIC_Admin {
 		self::check_admin();
 		delete_option( SYIC_Store::LOG );
 		wp_send_json_success();
+	}
+
+	/**
+	 * AJAX: background deletion of backups.
+	 */
+	public static function ajax_cleaner() {
+		self::check_admin();
+
+		// phpcs:disable WordPress.Security.NonceVerification -- Checked above.
+		$op      = isset( $_POST['op'] ) ? sanitize_key( $_POST['op'] ) : '';
+		$message = __( 'Saved', 'sylar-image-converter' );
+		if ( 'save' === $op ) {
+			SYIC_Cleaner::save( wp_unslash( $_POST ) );
+		} elseif ( 'all' === $op || 'cancel' === $op ) {
+			SYIC_Cleaner::delete_all( 'all' === $op );
+		} elseif ( 'now' === $op ) {
+			$result  = SYIC_Cleaner::run( true );
+			$message = $result
+				/* translators: 1: number of backups, 2: size. */
+				? sprintf( __( 'Deleted backups: %1$s · Freed: %2$s', 'sylar-image-converter' ), number_format_i18n( $result[0] ), size_format( $result[1], 1 ) )
+				: __( 'The deletion is already running in another request. Please try again in a minute.', 'sylar-image-converter' );
+		} else {
+			wp_send_json_error( array( 'message' => __( 'Unknown action.', 'sylar-image-converter' ) ), 400 );
+		}
+		// phpcs:enable
+
+		wp_send_json_success(
+			array(
+				'message' => $message,
+				'html'    => SYIC_Page::cleaner_status(),
+				'all'     => (bool) SYIC_Cleaner::get()['all'],
+				'stats'   => self::stats(),
+			)
+		);
 	}
 }

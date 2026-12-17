@@ -8,17 +8,23 @@ No API keys, accounts, quotas or external services: your images never leave your
 ![PHP 7.4+](https://img.shields.io/badge/PHP-7.4%2B-777bb4)
 ![License: GPL v2 or later](https://img.shields.io/badge/License-GPL%20v2%20or%20later-blue)
 
+## What's new in 1.7.0
+
+- **Backups are deleted in the background.** Expired backups are deleted in small portions at each cron start, with working hours and a portion size that you choose, for example 300 backups every night from 01:00 to 06:00. The **Restore and backups** tab shows how many are waiting, when the next start is planned and what the last start did.
+- **Delete all backups in the background.** Thousands of backups are deleted in portions without loading a weak server, and you can close the browser. You can stop this before all of them are deleted.
+
+Fixed:
+
+- Expired backups were not deleted on hosting where a failed WordPress cron request blocks the other events. The deletion now starts in the same way as the scheduled conversion.
+- Only 200 expired backups were deleted per day, and none on a day when an image was being converted at that moment.
+- **Delete all backups now** sent its requests without breaks and could stop a weak server. It now uses the server breaks.
+
 ## What's new in 1.6.0
 
 - **Conversion on a schedule.** Choose the folders, format, start date and working hours, for example every night from 01:00 to 06:00. You can close the browser and turn off your computer. [How it works](#conversion-on-a-schedule)
 - **Cron check.** A 24-hour history shows whether the cron job of your hosting really works, also at night. The plugin gives advice and ready-made commands for your site.
 - **Exclusions with previews.** All the images that must not be converted are in one tab, with search. Add them from the media library and remove them from the list without deleting the files.
 - **Images without folders.** Images that are directly in the uploads folder, without year and month folders, can be selected separately as **No folder**.
-
-Fixed:
-
-- An image without a folder, such as `1.jpg`, could be skipped because of another file whose name ends in the same way, such as `image-1.jpg`.
-- For images without a folder and with short names, such as `20.jpg`, the link search loaded far too many database rows.
 
 The full list of changes is in [readme.txt](readme.txt).
 
