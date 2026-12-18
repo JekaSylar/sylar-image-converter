@@ -11,9 +11,13 @@
   const button = (op) => root.querySelector(`[data-cleaner-op="${op}"]`);
 
   async function act(op) {
-    if (op === "all" && !window.confirm(t.confirmCleanAll)) return;
-
     const values = { op };
+    if (op === "all") {
+      const limit = parseInt(field("limit").value, 10) || 0;
+      const question = limit > 0 ? t.confirmCleanSome.replace("%s", limit.toLocaleString()) : t.confirmCleanAll;
+      if (!window.confirm(question)) return;
+      values.limit = limit;
+    }
     if (op === "save") ["from", "to", "portion"].forEach((name) => (values[name] = field(name).value));
 
     const buttons = root.querySelectorAll("button");
@@ -24,8 +28,10 @@
       const result = await post("cleaner", values);
       status.innerHTML = result.html; // Escaped on the server.
       message.textContent = result.message;
-      button("all").hidden = result.all;
+      root.querySelectorAll("[data-cleaner-start]").forEach((item) => (item.hidden = result.all));
       button("cancel").hidden = !result.all;
+      if (op === "all") field("limit").value = "";
+      root.querySelector("[data-cleaner-hint]").textContent = result.hint;
       document.querySelectorAll("[data-stat]").forEach((item) => {
         if (result.stats[item.dataset.stat] !== undefined) item.textContent = result.stats[item.dataset.stat];
       });

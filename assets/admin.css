@@ -81,6 +81,19 @@
   margin-top: 4px;
 }
 
+.syic-load > .button {
+  align-self: flex-end;
+}
+
+.syic-load[hidden] {
+  display: none;
+}
+
+.syic-card[data-cleaner] h3 {
+  margin: 1.5em 0 0.5em;
+  font-size: 1.1em;
+}
+
 .syic-card .syic-message:empty {
   display: none;
 }

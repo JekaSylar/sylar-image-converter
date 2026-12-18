@@ -2,7 +2,7 @@
 Contributors: sylar
 Requires at least: 6.5
 Requires PHP: 7.4
-Stable tag: 1.8.0
+Stable tag: 1.9.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -67,6 +67,12 @@ Then open Settings → WebP / AVIF.
 * `sylar_image_converter_archive_part_bytes` (filter): largest part of the backup archive in bytes, at most 1 GB.
 
 == Changelog ==
+
+= 1.9.0 =
+* The background deletion of backups moved to the Schedule tab, next to the scheduled conversion. The "Restore and backups" tab shows its state and links there.
+* Delete only some backups: enter how many, and the oldest ones are deleted in the background first. Leave the field empty to delete all of them.
+* Clearer portion setting: the label says it is the number of backups per cron start, and the hint shows how many that is per hour.
+* The "Save changes" button next to the fields is no longer stretched.
 
 = 1.8.0 =
 * Latin file names: when an image is converted, Cyrillic letters and spaces in its name are replaced, for example фото-бібліотеки.jpg becomes foto-biblioteky.webp. Old links keep working through the redirects, and a restore returns every link exactly as it was written.

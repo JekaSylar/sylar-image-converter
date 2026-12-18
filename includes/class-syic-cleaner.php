@@ -68,6 +68,7 @@ class SYIC_Cleaner {
 	 *     @type string $to      End of the working hours (HH:MM).
 	 *     @type int    $portion Backups per start.
 	 *     @type int    $all     The last backup meta ID to delete when all backups are deleted, or 0.
+ *     @type int    $left    How many backups are still to be deleted when only some are deleted (oldest first), or 0 for all.
 	 *     @type int[]  $skip    Backups that could not be deleted while all backups are deleted.
 	 *     @type int    $last    Time of the last start.
 	 *     @type int    $deleted Backups deleted by the last start.
@@ -86,6 +87,7 @@ class SYIC_Cleaner {
 				'to'      => '00:00',
 				'portion' => 300,
 				'all'     => 0,
+				'left'    => 0,
 				'skip'    => array(),
 				'last'    => 0,
 				'deleted' => 0,
@@ -125,11 +127,12 @@ class SYIC_Cleaner {
 	}
 
 	/**
-	 * Starts or stops the deletion of all backups.
+	 * Starts or stops the deletion of all backups, or of the given number of the oldest ones.
 	 *
-	 * @param bool $on Whether to delete all of them.
+	 * @param bool $on    Whether to delete them.
+	 * @param int  $limit How many backups to delete, oldest first; 0 for all.
 	 */
-	public static function delete_all( $on ) {
+	public static function delete_all( $on, $limit = 0 ) {
 		global $wpdb;
 
 		// Backups made after this moment get new rows, so they are kept.
@@ -137,6 +140,7 @@ class SYIC_Cleaner {
 		self::set(
 			array(
 				'all'  => $last,
+				'left' => $on ? max( 0, (int) $limit ) : 0,
 				'skip' => array(),
 			)
 		);
@@ -211,7 +215,21 @@ class SYIC_Cleaner {
 	public static function due() {
 		global $wpdb;
 
-		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE " . self::due_sql( self::get() ) ); // phpcs:ignore WordPress.DB
+		$settings = self::get();
+		$due      = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE " . self::due_sql( $settings ) ); // phpcs:ignore WordPress.DB
+
+		return $settings['all'] && $settings['left'] ? min( $due, (int) $settings['left'] ) : $due;
+	}
+
+	/**
+	 * Number of backups on the server.
+	 *
+	 * @return int
+	 */
+	public static function total() {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = %s", SYIC_Store::UNTIL ) ); // phpcs:ignore WordPress.DB
 	}
 
 	/**
@@ -360,15 +378,17 @@ class SYIC_Cleaner {
 		$note     = '';
 		$busy     = false;
 		$seen     = array(); // Backups that cannot be deleted now must not stop the others.
+		$limited  = $settings['all'] && $settings['left'] > 0;
+		$portion  = $limited ? min( (int) $settings['portion'], (int) $settings['left'] ) : (int) $settings['portion'];
 
-		while ( $deleted < $settings['portion'] ) {
+		while ( $deleted < $portion ) {
 			if ( microtime( true ) - $started >= $budget ) {
 				$note = 'time';
 				break;
 			}
 
 			// phpcs:ignore WordPress.DB
-			$ids = array_map( 'intval', $wpdb->get_col( "SELECT post_id FROM {$wpdb->postmeta} WHERE " . self::due_sql( $settings, $seen ) . ' ORDER BY CAST(meta_value AS UNSIGNED), meta_id LIMIT ' . (int) min( self::STEP, $settings['portion'] - $deleted ) ) );
+			$ids = array_map( 'intval', $wpdb->get_col( "SELECT post_id FROM {$wpdb->postmeta} WHERE " . self::due_sql( $settings, $seen ) . ' ORDER BY CAST(meta_value AS UNSIGNED), meta_id LIMIT ' . (int) min( self::STEP, $portion - $deleted ) ) );
 			if ( ! $ids ) {
 				break;
 			}
@@ -407,8 +427,13 @@ class SYIC_Cleaner {
 			'note'    => $note,
 			'skip'    => array_values( array_unique( array_map( 'intval', $settings['skip'] ) ) ),
 		);
-		if ( $settings['all'] && ! $note && $deleted < $settings['portion'] ) {
-			$state['all']  = 0; // Everything that could be deleted is gone.
+		if ( $limited ) {
+			// Expired backups count too: they are the oldest ones and would be deleted anyway.
+			$state['left'] = max( 0, (int) $settings['left'] - $deleted );
+		}
+		if ( $settings['all'] && ( ( ! $note && $deleted < $portion ) || ( $limited && ! $state['left'] ) ) ) {
+			$state['all']  = 0; // Everything that could be deleted is gone, or the chosen number is reached.
+			$state['left'] = 0;
 			$state['skip'] = array();
 		}
 		self::set( $state );

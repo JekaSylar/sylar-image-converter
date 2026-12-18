@@ -8,6 +8,12 @@ No API keys, accounts, quotas or external services: your images never leave your
 ![PHP 7.4+](https://img.shields.io/badge/PHP-7.4%2B-777bb4)
 ![License: GPL v2 or later](https://img.shields.io/badge/License-GPL%20v2%20or%20later-blue)
 
+## What's new in 1.9.0
+
+- **Background deletion on the Schedule tab.** The settings and buttons of the background deletion of backups moved next to the scheduled conversion. The **Restore and backups** tab shows its state with a link.
+- **Delete only some backups.** Enter how many backups to delete, and the oldest ones are deleted in the background first. Leave the field empty to delete all of them.
+- **Clearer portion.** The field is called "Portion: backups per cron start", and the hint shows how many backups that is per hour.
+
 ## What's new in 1.8.0
 
 - **Latin file names.** When an image is converted, Cyrillic letters and spaces in its name are replaced: `фото-бібліотеки.jpg` becomes `foto-biblioteky.webp`. Old links keep working through the redirects. If old links write the name in different ways (as typed and percent-encoded), the name is kept, so that a restore returns every link exactly.

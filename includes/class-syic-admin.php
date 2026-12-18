@@ -141,6 +141,10 @@ class SYIC_Admin {
 		if ( in_array( $tab, array( 'schedule', 'excluded', 'backups' ), true ) ) {
 			wp_enqueue_script( 'syic-' . $tab, SYIC_URL . 'assets/' . $tab . '.js', array( 'syic-admin' ), SYIC_VERSION, true );
 		}
+		if ( 'schedule' === $tab ) {
+			// The background deletion of backups is set up on the Schedule tab.
+			wp_enqueue_script( 'syic-backups', SYIC_URL . 'assets/backups.js', array( 'syic-admin' ), SYIC_VERSION, true );
+		}
 		if ( 'excluded' === $tab ) {
 			wp_enqueue_media();
 		}
@@ -211,6 +215,8 @@ class SYIC_Admin {
 					'confirmInclude'  => __( 'Remove the selected images from the list? Their files are not deleted, but they can be converted again.', 'sylar-image-converter' ),
 					'selected'        => __( 'Selected: %1$s', 'sylar-image-converter' ),
 					'tooMany'         => __( 'Stopped after several failed requests in a row. Check the server and start again.', 'sylar-image-converter' ),
+					/* translators: %s: number of backups. */
+					'confirmCleanSome' => __( 'Delete the %s oldest backups in the background? Their originals can no longer be restored. You can stop this before all of them are deleted.', 'sylar-image-converter' ),
 					'confirmCleanAll' => __( 'Delete all backups in the background? They will be deleted in portions at the next cron starts, and the originals can no longer be restored. You can stop this before all of them are deleted.', 'sylar-image-converter' ),
 					'deleting'        => __( 'Deleting… This can take up to half a minute.', 'sylar-image-converter' ),
 					'confirmArchiveDelete' => __( 'Delete the archive from the server? Download it first if you need it.', 'sylar-image-converter' ),
@@ -1002,7 +1008,7 @@ class SYIC_Admin {
 		if ( 'save' === $op ) {
 			SYIC_Cleaner::save( wp_unslash( $_POST ) );
 		} elseif ( 'all' === $op || 'cancel' === $op ) {
-			SYIC_Cleaner::delete_all( 'all' === $op );
+			SYIC_Cleaner::delete_all( 'all' === $op, isset( $_POST['limit'] ) ? absint( $_POST['limit'] ) : 0 );
 		} elseif ( 'now' === $op ) {
 			$result  = SYIC_Cleaner::run( true );
 			$message = $result
@@ -1018,6 +1024,7 @@ class SYIC_Admin {
 			array(
 				'message' => $message,
 				'html'    => SYIC_Page::cleaner_status(),
+				'hint'    => SYIC_Page::cleaner_hint(),
 				'all'     => (bool) SYIC_Cleaner::get()['all'],
 				'stats'   => self::stats(),
 			)

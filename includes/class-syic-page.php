@@ -138,7 +138,7 @@ class SYIC_Page {
 				'until'   => __( 'The next backups expire on', 'sylar-image-converter' ),
 			)
 		);
-		self::cleaner_card();
+		self::cleaner_summary();
 		self::archive_card();
 		self::load_card();
 		?>
@@ -192,39 +192,66 @@ class SYIC_Page {
 	}
 
 	/**
-	 * Background deletion of backups.
+	 * Background deletion of backups: settings and buttons, shown on the Schedule tab.
 	 */
-	private static function cleaner_card() {
+	public static function cleaner_card() {
 		$settings = SYIC_Cleaner::get();
 		?>
-		<div class="syic-card" data-cleaner>
+		<div class="syic-card" id="syic-cleaner" data-cleaner>
 			<h2><?php esc_html_e( 'Deleting backups in the background', 'sylar-image-converter' ); ?></h2>
 			<p><?php esc_html_e( 'Expired backups are deleted in small portions at each cron start, so the server is never loaded for long. You can close the browser.', 'sylar-image-converter' ); ?></p>
 			<div data-cleaner-status><?php echo self::cleaner_status(); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped inside. ?></div>
-			<p class="syic-load">
+			<div class="syic-load">
 				<label><?php esc_html_e( 'From', 'sylar-image-converter' ); ?>
 					<input type="time" value="<?php echo esc_attr( $settings['from'] ); ?>" data-cleaner-field="from">
 				</label>
 				<label><?php esc_html_e( 'To', 'sylar-image-converter' ); ?>
 					<input type="time" value="<?php echo esc_attr( $settings['to'] ); ?>" data-cleaner-field="to">
 				</label>
-				<label><?php esc_html_e( 'Backups per start', 'sylar-image-converter' ); ?>
+				<label><?php esc_html_e( 'Portion: backups per cron start', 'sylar-image-converter' ); ?>
 					<input type="number" min="<?php echo (int) SYIC_Cleaner::PORTION[0]; ?>" max="<?php echo (int) SYIC_Cleaner::PORTION[1]; ?>" value="<?php echo (int) $settings['portion']; ?>" data-cleaner-field="portion">
 				</label>
 				<button type="button" class="button" data-cleaner-op="save"><?php esc_html_e( 'Save changes', 'sylar-image-converter' ); ?></button>
-			</p>
-			<p class="description">
-				<?php
-				/* translators: %d: seconds. */
-				echo esc_html( sprintf( __( '“From” and “To” are the working hours. The same time in both fields means around the clock. Each start works for up to %d seconds and continues 5 minutes later while there are expired backups. Weak hosting: 100–300 backups per start.', 'sylar-image-converter' ), SYIC_Cleaner::BUDGET ) );
-				?>
-			</p>
+			</div>
+			<p class="description" data-cleaner-hint><?php echo esc_html( self::cleaner_hint() ); ?></p>
+			<h3><?php esc_html_e( 'Delete backups before they expire', 'sylar-image-converter' ); ?></h3>
+			<div class="syic-load" data-cleaner-start <?php echo $settings['all'] ? 'hidden' : ''; ?>>
+				<label><?php esc_html_e( 'How many to delete', 'sylar-image-converter' ); ?>
+					<input type="number" min="1" step="1" placeholder="<?php esc_attr_e( 'all of them', 'sylar-image-converter' ); ?>" data-cleaner-field="limit">
+				</label>
+				<button type="button" class="button button-link-delete" data-cleaner-op="all"><?php esc_html_e( 'Delete in the background', 'sylar-image-converter' ); ?></button>
+			</div>
+			<p class="description" data-cleaner-start <?php echo $settings['all'] ? 'hidden' : ''; ?>><?php esc_html_e( 'The oldest backups go first. Leave the field empty to delete all of them. Download the archive on the “Restore and backups” tab first if you want to keep the originals.', 'sylar-image-converter' ); ?></p>
 			<p class="syic-buttons">
-				<button type="button" class="button button-link-delete" data-cleaner-op="all" <?php echo $settings['all'] ? 'hidden' : ''; ?>><?php esc_html_e( 'Delete all backups in the background', 'sylar-image-converter' ); ?></button>
-				<button type="button" class="button" data-cleaner-op="cancel" <?php echo $settings['all'] ? '' : 'hidden'; ?>><?php esc_html_e( 'Stop deleting all backups', 'sylar-image-converter' ); ?></button>
+				<button type="button" class="button" data-cleaner-op="cancel" <?php echo $settings['all'] ? '' : 'hidden'; ?>><?php esc_html_e( 'Stop the deletion', 'sylar-image-converter' ); ?></button>
 				<button type="button" class="button" data-cleaner-op="now"><?php esc_html_e( 'Delete one portion now', 'sylar-image-converter' ); ?></button>
 			</p>
 			<p class="syic-message" data-cleaner-message role="status"></p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Explanation of the working hours and the portion, with the current speed.
+	 *
+	 * @return string Plain text.
+	 */
+	public static function cleaner_hint() {
+		$portion = (int) SYIC_Cleaner::get()['portion'];
+
+		/* translators: 1: seconds, 2: backups per start, 3: backups per hour. */
+		return sprintf( __( '“From” and “To” are the working hours; the same time in both fields means around the clock. The portion is how many backups one cron start deletes: it works for up to %1$d seconds, and while there is work, the next start comes 5 minutes later. Now: %2$s backups per start, up to about %3$s per hour. Weak hosting: 100–300.', 'sylar-image-converter' ), SYIC_Cleaner::BUDGET, number_format_i18n( $portion ), number_format_i18n( $portion * 12 ) );
+	}
+
+	/**
+	 * Short state of the background deletion on the backups tab, with a link to its settings.
+	 */
+	private static function cleaner_summary() {
+		?>
+		<div class="syic-card">
+			<h2><?php esc_html_e( 'Deleting backups in the background', 'sylar-image-converter' ); ?></h2>
+			<?php echo self::cleaner_status(); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped inside. ?>
+			<p><a class="button" href="<?php echo esc_url( SYIC_Admin::url( 'schedule' ) . '#syic-cleaner' ); ?>"><?php esc_html_e( 'Settings and buttons on the Schedule tab', 'sylar-image-converter' ); ?></a></p>
 		</div>
 		<?php
 	}
@@ -294,9 +321,15 @@ class SYIC_Page {
 		$settings = SYIC_Cleaner::get();
 		$due      = SYIC_Cleaner::due();
 		$next     = (int) wp_next_scheduled( SYIC_Cleaner::HOOK );
+		$total    = SYIC_Cleaner::total();
 		$lines    = array();
 
-		if ( $settings['all'] ) {
+		/* translators: %s: number of backups. */
+		$lines[] = sprintf( __( 'Backups on the server: %s.', 'sylar-image-converter' ), number_format_i18n( $total ) );
+		if ( $settings['all'] && $settings['left'] ) {
+			/* translators: %s: number of backups. */
+			$lines[] = sprintf( __( 'The oldest backups are being deleted. Left to delete: %s.', 'sylar-image-converter' ), number_format_i18n( $due ) );
+		} elseif ( $settings['all'] ) {
 			/* translators: %s: number of backups. */
 			$lines[] = sprintf( __( 'All backups made before the start are being deleted. Left: %s.', 'sylar-image-converter' ), number_format_i18n( $due ) );
 		} elseif ( $due ) {
