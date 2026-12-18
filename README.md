@@ -10,7 +10,7 @@ No API keys, accounts, quotas or external services: your images never leave your
 
 ## What's new in 1.9.0
 
-- **Background deletion on the Schedule tab.** The settings and buttons of the background deletion of backups moved next to the scheduled conversion. The **Restore and backups** tab shows its state with a link.
+- **Background deletion on the Schedule tab.** The settings and buttons of the background deletion of backups moved to the Schedule tab, below the scheduled conversion. The **Restore and backups** tab shows its state with a link.
 - **Delete only some backups.** Enter how many backups to delete, and the oldest ones are deleted in the background first. Leave the field empty to delete all of them.
 - **Clearer portion.** The field is called "Portion: backups per cron start", and the hint shows how many backups that is per hour.
 

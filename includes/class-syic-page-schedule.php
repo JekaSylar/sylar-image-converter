@@ -46,8 +46,6 @@ class SYIC_Page_Schedule {
 			<p class="syic-message" data-schedule-message role="status"></p>
 			<div id="syic-tasks" data-jobs><?php echo self::jobs_html(); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped inside. ?></div>
 
-			<?php SYIC_Page::cleaner_card(); ?>
-
 			<div class="syic-card">
 				<div data-cron><?php echo self::cron_html(); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped inside. ?></div>
 				<p class="syic-buttons"><button type="button" class="button" data-cron-check><?php esc_html_e( 'Check now', 'sylar-image-converter' ); ?></button></p>
@@ -65,6 +63,9 @@ class SYIC_Page_Schedule {
 		</div>
 		<?php
 		self::form( null );
+
+		// Below the conversion: the background deletion of backups.
+		SYIC_Page::cleaner_card();
 	}
 
 	/**

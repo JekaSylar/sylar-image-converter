@@ -69,7 +69,7 @@ Then open Settings → WebP / AVIF.
 == Changelog ==
 
 = 1.9.0 =
-* The background deletion of backups moved to the Schedule tab, next to the scheduled conversion. The "Restore and backups" tab shows its state and links there.
+* The background deletion of backups moved to the Schedule tab, below the scheduled conversion. The "Restore and backups" tab shows its state and links there.
 * Delete only some backups: enter how many, and the oldest ones are deleted in the background first. Leave the field empty to delete all of them.
 * Clearer portion setting: the label says it is the number of backups per cron start, and the hint shows how many that is per hour.
 * The "Save changes" button next to the fields is no longer stretched.
